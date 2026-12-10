@@ -42,13 +42,28 @@ def test_breaker_opens_after_threshold_and_recovers_through_one_probe():
     assert not breaker.allow()      # everyone else waits for it
     breaker.record_failure("still down")
     assert breaker.state == "open" and opened == ["p", "p"]
+    assert breaker.cooldown_sec == 120   # backoff after a failed probe
 
+    clock.now += 60
+    assert not breaker.allow()
     clock.now += 60
     assert breaker.allow()
     breaker.record_success()
     snap = breaker.snapshot()
     assert snap["state"] == "closed" and snap["consecutive_failures"] == 0
     assert snap["last_success_at"] is not None and snap["last_error"] == "still down"
+    assert breaker.cooldown_sec == 60    # success resets the backoff
+
+
+def test_backoff_is_capped():
+    clock = FakeClock()
+    breaker = CircuitBreaker("p", failure_threshold=1, cooldown_sec=60, max_cooldown_sec=200, clock=clock)
+    breaker.record_failure()
+    for expected in (120, 200, 200):
+        clock.now += breaker.cooldown_sec
+        assert breaker.allow()
+        breaker.record_failure()
+        assert breaker.cooldown_sec == expected
 
 
 def test_success_resets_the_failure_streak_and_neutral_only_counts_when_probing():

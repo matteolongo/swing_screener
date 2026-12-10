@@ -23,7 +23,8 @@ def _utc_iso(ts: float | None) -> str | None:
 class CircuitBreaker:
     """closed → open after ``failure_threshold`` consecutive failures;
     open → half_open once ``cooldown_sec`` elapsed; half_open lets exactly one
-    call through, whose outcome closes or re-opens the breaker."""
+    call through, whose outcome closes or re-opens the breaker. Each failed
+    probe doubles the cool-down (up to ``max_cooldown_sec``); a success resets it."""
 
     def __init__(
         self,
@@ -31,12 +32,15 @@ class CircuitBreaker:
         *,
         failure_threshold: int = 3,
         cooldown_sec: float = 60.0,
+        max_cooldown_sec: float = 900.0,
         clock: Callable[[], float] = time.time,
         on_open: Callable[["CircuitBreaker"], None] | None = None,
     ) -> None:
         self.name = name
         self.failure_threshold = failure_threshold
         self.cooldown_sec = cooldown_sec
+        self._base_cooldown_sec = cooldown_sec
+        self.max_cooldown_sec = max_cooldown_sec
         self._clock = clock
         self._on_open = on_open
         self._lock = threading.Lock()
@@ -83,12 +87,15 @@ class CircuitBreaker:
             self._opened_at = None
             self._probe_in_flight = False
             self._last_success_at = self._clock()
+            self.cooldown_sec = self._base_cooldown_sec
 
     def record_failure(self, error: str | None = None) -> None:
         opened = False
         with self._lock:
             self._failures += 1
             self._last_error = error or self._last_error
+            if self._state == "half_open":
+                self.cooldown_sec = min(self.cooldown_sec * 2, self.max_cooldown_sec)
             if self._state == "half_open" or self._failures >= self.failure_threshold:
                 opened = self._state != "open"
                 self._state = "open"

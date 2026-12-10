@@ -6,7 +6,7 @@
 | 2 | A failing provider ends a 500-ticker fetch within bounded calls/time | PASS | `test_outage_stops_a_500_ticker_fetch_after_threshold_calls[raise|empty]`: ≤ 3 `yf.download` calls (before: bulk + up to 500 single calls); a second fetch while open makes 0 calls |
 | 3 | Breaker open → screener warning + Data Sources shows unavailable with last success; nothing substituted | PASS | `test_screener_warns_when_market_data_circuit_is_open`, `test_datasources_inventory_reports_open_circuit`, `SourceCard.test.tsx` (2), `types.test.ts`; live below |
 
-Also: `test_a_delisted_single_ticker_does_not_open_the_breaker`.
+Also: `test_a_delisted_single_ticker_does_not_open_the_breaker`, `test_backoff_is_capped` (cool-down 60 → 120 → … → max, reset on success).
 
 ## Commands
 - Full pytest: 1870 passed, 2 skipped, 4 failed: all in the set that fails on clean `main` on Windows

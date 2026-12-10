@@ -1,7 +1,7 @@
 # T-002 — Implementation
 
 ## What changed
-- `src/swing_screener/data/circuit_breaker.py` (new): `CircuitBreaker` (closed/open/half_open, threshold 3,
+- `src/swing_screener/data/circuit_breaker.py` (new): `CircuitBreaker` (closed/open/half_open, threshold 3, exponential backoff 60 s → 15 min on failed probes,
   cool-down 60 s, one half-open probe, injectable clock, `on_open` hook, `snapshot()`), process registry
   `get_breaker` / `find_breaker` / `reset_breakers`.
 - `yfinance_provider.py`:
