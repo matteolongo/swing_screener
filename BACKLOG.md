@@ -4,8 +4,8 @@ Order = priority (top first). The Chief of Staff keeps at least 3 tasks in `todo
 
 | id | title | type | status | evidence |
 |----|-------|------|--------|----------|
-| T-001 | Serialize yfinance downloads and dedup concurrent screener runs | bug | pr-open (risk high, NEEDS HUMAN MERGE) | live repro 2026-12-10: reload during a scan → `dictionary changed size during iteration`, missing tickers 4/100 → 99/100 |
-| T-002 | Per-provider circuit breaker with timeout/backoff, surfaced as unavailable/stale | data | todo (risk high) | `yfinance_provider.py:320-426` swallows errors and retries ticker-by-ticker (up to 500 calls) |
+| T-001 | Serialize yfinance downloads and dedup concurrent screener runs | bug | pr-open #502 (risk high, NEEDS HUMAN MERGE) | live repro 2026-12-10: reload during a scan → `dictionary changed size during iteration`, missing tickers 4/100 → 99/100 |
+| T-002 | Per-provider circuit breaker with timeout/backoff, surfaced as unavailable/stale | data | pr-open #503 (risk high, NEEDS HUMAN MERGE) | `yfinance_provider.py:320-426` swallows errors and retries ticker-by-ticker (up to 500 calls) |
 | T-003 | Structured logging: uvicorn access format, per-phase scan timings, request-id in job threads | perf | todo (risk low) | `api/main.py:55-58`, `run_jobs.py:128`; a 3-min scan logs one line |
 | T-004 | Desktop UX: scan progress, 404 page, currency consistency, DESIGN.md shortcuts | ux | todo (risk low) | live walkthrough 2026-12-10 (see T-004 below) |
 
@@ -51,7 +51,7 @@ Order = priority (top first). The Chief of Staff keeps at least 3 tasks in `todo
 ### T-002 — Per-provider circuit breaker
 - type: data
 - risk: high (data providers)
-- status: todo
+- status: pr-open #503 — NEEDS HUMAN MERGE
 - evidence: `src/swing_screener/data/providers/yfinance_provider.py:320-426` turns exceptions into empty frames,
   then retries in smaller chunks and finally ticker by ticker (up to 500 sequential calls) with no timeout,
   backoff or state; `src/swing_screener/data/source_health.py:154-207` only keeps an in-memory ring of fallbacks.
