@@ -17,8 +17,13 @@ from api.models.screener import (
 from api.dependencies import get_screener_service, get_screener_history_repo
 from api.services.screener_service import ScreenerService
 from api.repositories.screener_history_repo import ScreenerHistoryRepository
+from api.services.single_flight import SingleFlight
 
 router = APIRouter()
+
+# Identical sync runs in flight at once (e.g. a page reload during a scan)
+# share one execution instead of racing on the market-data provider.
+_SYNC_RUNS: SingleFlight[ScreenerResponse] = SingleFlight()
 
 
 def _resolve_screener_run_mode() -> str:
@@ -59,8 +64,15 @@ def run_screener(
             on_complete=lambda result: _record_history(history_repo, result),
         )
         return JSONResponse(status_code=202, content=launch.model_dump())
-    result = service.run_screener(request)
-    _record_history(history_repo, result)
+
+    def _run() -> ScreenerResponse:
+        result = service.run_screener(request)
+        _record_history(history_repo, result)
+        return result
+
+    result, joined = _SYNC_RUNS.do(service.run_key(request), _run)
+    if joined:
+        logger.info("Screener run joined an identical run already in progress")
     return result
 
 

@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import threading
 import uuid
 import pandas as pd
 import yfinance as yf
@@ -27,6 +28,11 @@ from swing_screener.utils import normalize_tickers
 from swing_screener.utils.date_helpers import market_today
 
 logger = logging.getLogger(__name__)
+
+# yf.download keeps per-call results in module globals (yfinance.shared._DFS,
+# _ERRORS, _TRACEBACKS) and resets them on every call, so two downloads running
+# at once in this process corrupt each other. Every yf.download must hold this.
+YF_DOWNLOAD_LOCK = threading.Lock()
 
 
 class YfinanceProvider(MarketDataProvider):
@@ -306,16 +312,17 @@ class YfinanceProvider(MarketDataProvider):
             if threads is not None
             else len(tickers) <= self._THREAD_SAFE_BATCH_SIZE
         )
-        return yf.download(
-            tickers,
-            start=start_date,
-            end=end_date,
-            interval=interval,
-            auto_adjust=self.auto_adjust,
-            progress=self.progress,
-            group_by="column",
-            threads=use_threads,
-        )
+        with YF_DOWNLOAD_LOCK:
+            return yf.download(
+                tickers,
+                start=start_date,
+                end=end_date,
+                interval=interval,
+                auto_adjust=self.auto_adjust,
+                progress=self.progress,
+                group_by="column",
+                threads=use_threads,
+            )
 
     def _download_batch(
         self,

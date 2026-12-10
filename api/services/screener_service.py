@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 import logging
+import threading
 import math
 import os
 from dataclasses import asdict, dataclass, field, replace
@@ -448,6 +451,12 @@ class ScreenerRunPolicy:
     @classmethod
     def read_only(cls) -> "ScreenerRunPolicy":
         return cls(write_eval_cache=False, write_review_artifacts=False)
+
+
+# Async launches still queued/running, keyed by ScreenerService.run_key, so an
+# identical launch (e.g. a page reload) joins the existing job.
+_ACTIVE_ASYNC_RUNS: dict[str, str] = {}
+_ACTIVE_ASYNC_RUNS_LOCK = threading.Lock()
 
 
 class ScreenerService:
@@ -1739,6 +1748,15 @@ class ScreenerService:
             logger.exception("Unexpected screener error")
             raise ServiceError("Screener failed unexpectedly")
 
+    def run_key(self, request: ScreenerRequest) -> str:
+        """Identity of a run: the request plus the strategy it resolves to."""
+        payload = json.dumps(
+            [request.model_dump(mode="json"), self._resolve_strategy(request.strategy_id)],
+            sort_keys=True,
+            default=str,
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
     def start_run_async(
         self, request: ScreenerRequest, on_complete=None
     ) -> ScreenerRunLaunchResponse:
@@ -1757,9 +1775,17 @@ class ScreenerService:
                     logger.warning("Screener run on_complete hook failed: %s", exc)
             return result
 
+        key = self.run_key(request)
         manager = get_screener_run_manager()
-        job_id = manager.start_job(run_fn=_run)
-        job = manager.get_job(job_id)
+        with _ACTIVE_ASYNC_RUNS_LOCK:
+            active_id = _ACTIVE_ASYNC_RUNS.get(key)
+            job = manager.get_job(active_id) if active_id else None
+            if job is not None and job.status not in manager.terminal_statuses:
+                logger.info("Screener run joins active job %s", job.job_id)
+            else:
+                job_id = manager.start_job(run_fn=_run)
+                _ACTIVE_ASYNC_RUNS[key] = job_id
+                job = manager.get_job(job_id)
         if job is None:
             raise ServiceError("Failed to start screener run.")
         return ScreenerRunLaunchResponse(
