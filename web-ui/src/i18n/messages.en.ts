@@ -743,6 +743,10 @@ export const messagesEn = {
     notProbeable: 'No probe',
     checkedAt: 'Tested {{time}}',
     probeError: 'Error: {{message}}',
+    circuitOpen: 'Paused after repeated failures · retry after {{time}}',
+    circuitHalfOpen: 'Paused after repeated failures · next request tests recovery',
+    lastSuccess: 'Last successful request {{time}}',
+    lastSuccessNever: 'No successful request since the server started',
     fallbacks: {
       title: 'Recent fallbacks',
       empty: 'No fallbacks recorded since the server started.',

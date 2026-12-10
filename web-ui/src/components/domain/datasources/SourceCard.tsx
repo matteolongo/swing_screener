@@ -26,6 +26,7 @@ const STATUS_CLASS: Record<string, string> = {
 
 export default function SourceCard({ source, onTest, testing }: Props) {
   const probe = source.lastProbe;
+  const circuit = source.circuit && source.circuit.state !== 'closed' ? source.circuit : undefined;
   return (
     <div className="rounded-lg border border-border bg-surface p-3 flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -38,6 +39,23 @@ export default function SourceCard({ source, onTest, testing }: Props) {
       )}
       {!source.configured && !source.note && (
         <span className="text-xs text-muted">{t('datasources.notConfigured')}</span>
+      )}
+      {circuit && (
+        <div className="flex flex-col gap-0.5" role="status">
+          <span className="text-xs font-medium text-danger">
+            {circuit.state === 'open' && circuit.openUntil
+              ? t('datasources.circuitOpen', { time: formatDateTime(circuit.openUntil) })
+              : t('datasources.circuitHalfOpen')}
+          </span>
+          {circuit.lastError && (
+            <span className="break-words text-xs text-danger">{t('datasources.probeError', { message: circuit.lastError })}</span>
+          )}
+          <span className="text-[11px] text-muted">
+            {circuit.lastSuccessAt
+              ? t('datasources.lastSuccess', { time: formatDateTime(circuit.lastSuccessAt) })
+              : t('datasources.lastSuccessNever')}
+          </span>
+        </div>
       )}
       {probe && (
         <span className={cn('text-xs', STATUS_CLASS[probe.status] ?? 'text-muted')}>

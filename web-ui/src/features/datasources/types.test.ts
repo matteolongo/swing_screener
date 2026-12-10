@@ -20,6 +20,15 @@ describe('datasources transforms', () => {
     expect(out.lastProbe?.latencyMs).toBe(12);
   });
 
+  it('maps the circuit breaker state', () => {
+    const out = transformDataSource({
+      id: 'yfinance', display_name: 'Yahoo Finance', domain: 'market_data', role: 'primary',
+      requires: null, configured: true, probeable: true, canary_market: 'us', note: null, last_probe: null,
+      circuit: { state: 'open', consecutive_failures: 3, open_until: '2026-12-10T22:01:00+00:00', last_success_at: null, last_error: 'boom' },
+    });
+    expect(out.circuit).toEqual({ state: 'open', openUntil: '2026-12-10T22:01:00+00:00', lastSuccessAt: undefined, lastError: 'boom' });
+  });
+
   it('maps fallback event', () => {
     const out = transformFallbackEvent({
       ts: '2026-06-24T10:00:00+00:00',

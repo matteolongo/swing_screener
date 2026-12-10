@@ -263,7 +263,8 @@ def _apply_market_data_provenance(ctx: "_RunContext", *frames: pd.DataFrame) -> 
     warnings = list(health.get("warnings") or [])
     if "stale_cache_fallback" not in warnings:
         warnings.append("stale_cache_fallback")
-    health.update({"status": "degraded", "warnings": warnings})
+    status = "failed" if health.get("status") == "failed" else "degraded"
+    health.update({"status": status, "warnings": warnings})
     ctx.market_health = health
 
 
@@ -852,6 +853,11 @@ class ScreenerService:
         ctx.overall_last_bar = _to_iso(ctx.ohlcv.index.max())
         ctx.market_health = self._provider.get_source_health().to_dict()
         _apply_market_data_provenance(ctx, primary_ohlcv, sector_ohlcv, bench_df)
+        if "circuit_open" in (ctx.market_health or {}).get("warnings", []):
+            ctx.warnings.append(
+                "Market data provider paused after repeated failures: tickers without "
+                "fresh data are missing or served from stale cache this run."
+            )
 
         # Detect tickers that failed to download and surface them as warnings
         if "Close" in ctx.ohlcv.columns.get_level_values(0):

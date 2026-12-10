@@ -17,6 +17,7 @@ import yfinance as yf
 
 from .base import MarketDataCachePolicy, MarketDataProvider
 from ..market_data import fetch_ticker_metadata
+from swing_screener.data.circuit_breaker import CircuitBreaker, get_breaker
 from swing_screener.data.source_health import (
     DataSourceHealth,
     SourceDescriptor,
@@ -33,6 +34,25 @@ logger = logging.getLogger(__name__)
 # _ERRORS, _TRACEBACKS) and resets them on every call, so two downloads running
 # at once in this process corrupt each other. Every yf.download must hold this.
 YF_DOWNLOAD_LOCK = threading.Lock()
+
+
+def _record_breaker_open(breaker: CircuitBreaker) -> None:
+    logger.warning(
+        "Market data circuit %s opened after %s consecutive failures; "
+        "provider calls paused for %ss (last error: %s)",
+        breaker.name,
+        breaker.failure_threshold,
+        int(breaker.cooldown_sec),
+        breaker.snapshot()["last_error"],
+    )
+    record_fallback(
+        domain="market_data",
+        from_provider=breaker.name,
+        reason=(
+            f"circuit open after {breaker.failure_threshold} consecutive failures; "
+            f"calls paused for {int(breaker.cooldown_sec)}s"
+        ),
+    )
 
 
 class YfinanceProvider(MarketDataProvider):
@@ -68,6 +88,7 @@ class YfinanceProvider(MarketDataProvider):
         self.progress = progress
         self.same_day_cache_ttl_minutes = float(same_day_cache_ttl_minutes)
         self._last_fetch_used_stale_cache = False
+        self._breaker = get_breaker("yfinance", on_open=_record_breaker_open)
 
         # Create cache directory
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -230,6 +251,18 @@ class YfinanceProvider(MarketDataProvider):
             )
 
     def get_source_health(self) -> DataSourceHealth:
+        if self._breaker.state != "closed":
+            warnings = ["unofficial_provider", "circuit_open"]
+            if self._last_fetch_used_stale_cache:
+                warnings.append("stale_cache_fallback")
+            return DataSourceHealth(
+                provider="yfinance",
+                domain="market_data",
+                status="failed",
+                quality_score=0.0,
+                delay_policy="circuit_open",
+                warnings=warnings,
+            )
         if self._last_fetch_used_stale_cache:
             return DataSourceHealth(
                 provider="yfinance",
@@ -331,13 +364,27 @@ class YfinanceProvider(MarketDataProvider):
         end_date: Optional[str],
         interval: str = "1d",
         threads: Optional[bool] = None,
+        empty_is_failure: bool = False,
     ) -> pd.DataFrame:
-        """Download and normalize one ticker batch, returning empty frame on failure."""
+        """Download and normalize one ticker batch, returning empty frame on failure.
+
+        Every download passes through the provider circuit breaker: while it is
+        open no request is sent. An empty multi-ticker result counts as a
+        failure (yfinance reports outages as empty frames); an empty
+        single-ticker result is inconclusive (the symbol may be delisted)
+        unless ``empty_is_failure`` says the provider already looks down.
+        """
+        if not self._breaker.allow():
+            logger.debug(
+                "yfinance circuit open; skipped download of %s tickers", len(tickers)
+            )
+            return pd.DataFrame()
         try:
             df = self._download_raw(
                 tickers, start_date, end_date, interval=interval, threads=threads
             )
         except Exception as exc:
+            self._breaker.record_failure(f"{type(exc).__name__}: {exc}")
             logger.warning(
                 "yfinance download failed for %s tickers (%s): %s",
                 len(tickers),
@@ -347,7 +394,12 @@ class YfinanceProvider(MarketDataProvider):
             return pd.DataFrame()
 
         if df is None or df.empty:
+            if len(tickers) > 1 or empty_is_failure:
+                self._breaker.record_failure(f"empty result for {len(tickers)} tickers")
+            else:
+                self._breaker.record_neutral()
             return pd.DataFrame()
+        self._breaker.record_success()
 
         try:
             return self._standardize_columns(df, tickers)
@@ -359,6 +411,15 @@ class YfinanceProvider(MarketDataProvider):
                 exc,
             )
             return pd.DataFrame()
+
+    def _empty_download_message(self) -> str:
+        snap = self._breaker.snapshot()
+        if snap["state"] != "closed":
+            return (
+                "Market data unavailable: yfinance paused after repeated failures "
+                f"(circuit {snap['state']}, retry after {snap['open_until'] or 'next probe'})."
+            )
+        return "Download empty. Check tickers or connection."
 
     def _merge_ohlcv_frames(
         self, base: pd.DataFrame, extra: pd.DataFrame
@@ -395,12 +456,16 @@ class YfinanceProvider(MarketDataProvider):
         start_date: str,
         end_date: Optional[str],
         interval: str = "1d",
+        empty_is_failure: bool = False,
     ) -> pd.DataFrame:
         """Download tickers one-by-one as a fallback when bulk calls fail."""
         out = pd.DataFrame()
         for ticker in tickers:
+            if self._breaker.is_open():
+                break
             single = self._download_batch(
-                [ticker], start_date, end_date, interval=interval, threads=False
+                [ticker], start_date, end_date, interval=interval, threads=False,
+                empty_is_failure=empty_is_failure,
             )
             out = self._merge_ohlcv_frames(out, single)
         return out
@@ -417,6 +482,8 @@ class YfinanceProvider(MarketDataProvider):
         """
         out = pd.DataFrame()
         for chunk in self._iter_chunks(tickers, self._RETRY_CHUNK_SIZE):
+            if self._breaker.is_open():
+                break
             chunk_df = self._download_batch(
                 chunk, start_date, end_date, interval=interval, threads=False
             )
@@ -590,7 +657,7 @@ class YfinanceProvider(MarketDataProvider):
             # Download from Yahoo Finance (bulk first, then targeted retries)
             df = self._download_batch(misses, start_date, actual_end, interval=interval)
 
-            if (df is None or df.empty) and len(misses) > 1:
+            if (df is None or df.empty) and len(misses) > 1 and not self._breaker.is_open():
                 logger.warning(
                     "Bulk yfinance download returned no data for %s tickers; retrying sequentially.",
                     len(misses),
@@ -602,8 +669,11 @@ class YfinanceProvider(MarketDataProvider):
                     fell_back_to="yfinance-sequential",
                     tickers=list(misses[:20]),
                 )
+                # The whole batch came back empty: the provider looks down, so
+                # empty single-ticker results count towards the breaker.
                 df = self._download_sequential(
-                    misses, start_date, actual_end, interval=interval
+                    misses, start_date, actual_end, interval=interval,
+                    empty_is_failure=True,
                 )
 
             if df is None or df.empty:
@@ -630,10 +700,10 @@ class YfinanceProvider(MarketDataProvider):
                         tickers=_served_stale_tickers_1[:20],
                     )
                 if not cached_frames:
-                    raise RuntimeError("Download empty. Check tickers or connection.")
+                    raise RuntimeError(self._empty_download_message())
             else:
                 missing_tickers = self._missing_close_tickers(df, misses)
-                if missing_tickers and len(misses) > 1:
+                if missing_tickers and len(misses) > 1 and not self._breaker.is_open():
                     logger.warning(
                         "yfinance missing close data for %s/%s tickers; retrying missing symbols.",
                         len(missing_tickers),
@@ -689,7 +759,7 @@ class YfinanceProvider(MarketDataProvider):
             out = self._merge_ohlcv_frames(out, frame)
         out = self._slice_window(out, start_date, end_for_coverage)
         if out is None or out.empty:
-            raise RuntimeError("Download empty. Check tickers or connection.")
+            raise RuntimeError(self._empty_download_message())
 
         result = self._clean_ohlcv(out, tks)
         result.attrs["stale_cache_fallback"] = self._last_fetch_used_stale_cache

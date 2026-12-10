@@ -35,6 +35,31 @@ describe('SourceCard', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows an open circuit as paused with retry time, last error and last success', () => {
+    render(
+      <SourceCard
+        source={{
+          ...base,
+          circuit: {
+            state: 'open', openUntil: '2026-12-10T22:01:00+00:00',
+            lastSuccessAt: '2026-12-10T21:50:00+00:00', lastError: 'empty result for 100 tickers',
+          },
+        }}
+        onTest={() => {}}
+        testing={false}
+      />,
+    );
+
+    expect(screen.getByText(t('datasources.circuitOpen', { time: formatDateTime('2026-12-10T22:01:00+00:00') }))).toBeInTheDocument();
+    expect(screen.getByText(t('datasources.probeError', { message: 'empty result for 100 tickers' }))).toBeInTheDocument();
+    expect(screen.getByText(t('datasources.lastSuccess', { time: formatDateTime('2026-12-10T21:50:00+00:00') }))).toBeInTheDocument();
+  });
+
+  it('says nothing about a closed circuit', () => {
+    render(<SourceCard source={{ ...base, circuit: { state: 'closed' } }} onTest={() => {}} testing={false} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('omits the error line for a healthy probe', () => {
     render(<SourceCard source={{ ...base, lastProbe: { id: 'polygon', status: 'ok' } }} onTest={() => {}} testing={false} />);
 

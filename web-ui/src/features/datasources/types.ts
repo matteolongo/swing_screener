@@ -11,6 +11,16 @@ export interface ProbeResultAPI {
   checked_at?: string | null;
 }
 
+export type CircuitState = 'closed' | 'open' | 'half_open';
+
+export interface CircuitStateAPI {
+  state: CircuitState;
+  consecutive_failures: number;
+  open_until: string | null;
+  last_success_at: string | null;
+  last_error: string | null;
+}
+
 export interface DataSourceAPI {
   id: string;
   display_name: string;
@@ -22,6 +32,7 @@ export interface DataSourceAPI {
   canary_market: string | null;
   note: string | null;
   last_probe: ProbeResultAPI | null;
+  circuit?: CircuitStateAPI | null;
 }
 
 export interface DataSourcesInventoryAPI {
@@ -64,6 +75,13 @@ export interface DataSource {
   canaryMarket?: string;
   note?: string;
   lastProbe?: ProbeResult;
+  /** Runtime circuit breaker; absent for sources without one. */
+  circuit?: {
+    state: CircuitState;
+    openUntil?: string;
+    lastSuccessAt?: string;
+    lastError?: string;
+  };
 }
 
 export interface FallbackEvent {
@@ -100,6 +118,14 @@ export function transformDataSource(api: DataSourceAPI): DataSource {
     canaryMarket: api.canary_market ?? undefined,
     note: api.note ?? undefined,
     lastProbe: api.last_probe ? transformProbeResult(api.last_probe) : undefined,
+    circuit: api.circuit
+      ? {
+        state: api.circuit.state,
+        openUntil: api.circuit.open_until ?? undefined,
+        lastSuccessAt: api.circuit.last_success_at ?? undefined,
+        lastError: api.circuit.last_error ?? undefined,
+      }
+      : undefined,
   };
 }
 

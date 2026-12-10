@@ -5,10 +5,11 @@ from fastapi import APIRouter, Depends, Query
 
 from api.dependencies import get_datasources_service
 from api.models.datasources import (
-    DataSourcesInventoryOut, SourceDescriptorOut, ProbeResultOut,
+    CircuitStateOut, DataSourcesInventoryOut, SourceDescriptorOut, ProbeResultOut,
     FallbackEventsOut, FallbackEventOut,
 )
 from api.services.datasources_service import DatasourcesService
+from swing_screener.data.circuit_breaker import find_breaker
 
 router = APIRouter(tags=["datasources"])
 
@@ -16,6 +17,8 @@ router = APIRouter(tags=["datasources"])
 def _descriptor_out(descriptor, last_probe) -> SourceDescriptorOut:
     payload = descriptor.to_dict()
     payload["last_probe"] = ProbeResultOut(**last_probe.to_dict()) if last_probe else None
+    breaker = find_breaker(descriptor.id)
+    payload["circuit"] = CircuitStateOut(**breaker.snapshot()) if breaker else None
     return SourceDescriptorOut(**payload)
 
 
