@@ -13,8 +13,9 @@ Order = priority (top first). The Chief of Staff keeps at least 3 tasks in `todo
 | T-004d | Keyboard: j/k rows, `/` search, Esc closes detail | ux | pr-open #508 (stacked on #507; risk low, no auto-merge) | T-004 criterion 5 |
 | T-004e | Data Sources role labels + one request per endpoint per screen | ux | pr-open #509 (stacked on #508; risk low, no auto-merge) | T-004 labels; T-003 criterion 4 |
 | T-005 | Root cause of Windows `[WinError 5] Access is denied` on atomic replace (5 tests) | bug | pr-open #510 (stacked on #509; risk low, no auto-merge) | 5 tests fail on clean main on Windows |
-| T-006 | `npm test` hangs in watch mode | test | pr-open (stacked on T-005; risk low, no auto-merge) | `web-ui/package.json` test script runs `vitest` |
-| T-007 | `total_with_market_data` counts all-NaN columns as tickers with data | data | todo (risk high) | T-003 live run: bogus ticker counted (4 vs 3 real) |
+| T-006 | `npm test` hangs in watch mode | test | pr-open #511 (stacked on #510; risk low, no auto-merge) | `web-ui/package.json` test script runs `vitest` |
+| T-007 | `total_with_market_data` counts all-NaN columns as tickers with data | data | pr-open (stacked on #511) — risk high, NEEDS HUMAN MERGE | T-003 live run: bogus ticker counted (4 vs 3 real) |
+| T-008 | `CachedYamlFile` misses a rewrite within the same mtime tick on Windows | bug | todo (risk low) | `tests/settings/test_io.py::test_cached_yaml_file_reloads_when_file_changes` fails 3/3 in isolation on Windows 10, intermittently in the full suite; `settings/io.py` invalidates on `st_mtime_ns` only |
 
 ## Task template
 

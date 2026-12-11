@@ -821,7 +821,8 @@ def test_run_screener_response_counts_distinct_pipeline_stages(tmp_path, monkeyp
     )
 
     assert result.total_screened == 4
-    assert result.total_with_market_data == 3  # existing count includes the all-NaN column
+    assert result.total_with_market_data == 2  # EMPTY (all-NaN column) is not market data
+    assert any("could not be downloaded" in w and "EMPTY" in w and "MISS" in w for w in result.warnings)
     assert result.total_ranked_candidates == 2
     assert result.total_returned_candidates == 2
     by_ticker = {candidate.ticker: candidate for candidate in result.candidates}

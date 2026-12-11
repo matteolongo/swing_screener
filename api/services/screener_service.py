@@ -259,11 +259,6 @@ def _log_run_summary(
     requested_set = set(ctx.tickers) - {ctx.benchmark} if ctx else set()
     requested = len(requested_set)
     received = ctx.market_data_ticker_count if ctx else 0
-    ohlcv = ctx.ohlcv if ctx else None
-    if ohlcv is not None and "Close" in ohlcv.columns.get_level_values(0):
-        # Count only tickers with at least one real close, not all-NaN columns.
-        closes = ohlcv["Close"]
-        received = sum(1 for t in requested_set if t in closes and closes[t].notna().any())
     health = (ctx.market_health if ctx else None) or {}
     logger.info(
         "Screener summary: outcome=%s tickers_requested=%s received=%s missing=%s "
@@ -906,7 +901,9 @@ class ScreenerService:
 
         # Detect tickers that failed to download and surface them as warnings
         if "Close" in ctx.ohlcv.columns.get_level_values(0):
-            present = set(ctx.ohlcv["Close"].columns.tolist())
+            closes = ctx.ohlcv["Close"]
+            # A column with no real close (e.g. unknown symbol returned as all-NaN) is not data.
+            present = {t for t in closes.columns if closes[t].notna().any()}
             requested_set = set(ctx.tickers) - {ctx.benchmark}
             ctx.market_data_ticker_count = len(requested_set & present)
             missing = sorted(requested_set - present)
