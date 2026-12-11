@@ -104,7 +104,8 @@ cd web-ui
 npm install
 npm run dev       # dev server (Vite, http://localhost:5173)
 npm run build     # production build
-npm test          # Vitest
+npm test          # Vitest, single run (exits)
+npm run test:watch  # Vitest in watch mode
 npm run typecheck # tsc --noEmit
 npm run lint      # ESLint strict, zero warnings allowed
 ```
