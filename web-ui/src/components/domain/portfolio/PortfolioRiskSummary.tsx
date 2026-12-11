@@ -2,8 +2,10 @@ import type { PortfolioSummary } from '@/features/portfolio/api';
 import { t } from '@/i18n/t';
 import { cn } from '@/utils/cn';
 import { formatCurrency, formatNumber, getSignColorClass } from '@/utils/formatters';
+import { useAccountCurrency } from '@/features/config/hooks';
 
 export default function PortfolioRiskSummary({ summary }: { summary?: PortfolioSummary }) {
+  const currency = useAccountCurrency();
   const heatColor = summary?.analyticsMetadata.heatStatus === 'danger'
     ? 'text-danger' : summary?.analyticsMetadata.heatStatus === 'warning' ? 'text-warning' : 'text-success';
 
@@ -26,7 +28,7 @@ export default function PortfolioRiskSummary({ summary }: { summary?: PortfolioS
           {t('portfolioRisk.effectiveEquity')}
         </span>
         <span className="font-bold text-foreground">
-          {summary ? formatCurrency(summary.effectiveAccountSize, 'EUR') : '—'}
+          {summary ? formatCurrency(summary.effectiveAccountSize, currency) : '—'}
         </span>
 
       <span className={cn(chipBase, 'border-border text-muted')}>
@@ -34,7 +36,7 @@ export default function PortfolioRiskSummary({ summary }: { summary?: PortfolioS
             {t('portfolioRisk.realizedPnl')}
           </span>
           <span className={cn('font-bold', getSignColorClass(summary?.realizedPnl ?? 0))}>
-            {summary ? `${summary.realizedPnl >= 0 ? '+' : ''}${formatCurrency(summary.realizedPnl, 'EUR')}` : '—'}
+            {summary ? `${summary.realizedPnl >= 0 ? '+' : ''}${formatCurrency(summary.realizedPnl, currency)}` : '—'}
           </span>
         </span>
       </span>
@@ -44,7 +46,7 @@ export default function PortfolioRiskSummary({ summary }: { summary?: PortfolioS
         <span className="text-xs font-semibold uppercase tracking-wide text-muted">
           {t('portfolioRisk.totalRisk')}
         </span>
-        <span className="font-bold text-foreground">{summary ? formatCurrency(summary.openRisk, 'EUR') : '—'}</span>
+        <span className="font-bold text-foreground">{summary ? formatCurrency(summary.openRisk, currency) : '—'}</span>
       </span>
 
       {/* Portfolio heat */}

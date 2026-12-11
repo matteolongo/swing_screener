@@ -22,5 +22,6 @@ describe('PortfolioRiskSummary', () => {
     expect(screen.getByText(t('portfolioRisk.openPositions'))).toBeInTheDocument();
     expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText('12.0%')).toBeInTheDocument();
+    expect(screen.getByText('€1,050.00')).toBeInTheDocument();
   });
 });

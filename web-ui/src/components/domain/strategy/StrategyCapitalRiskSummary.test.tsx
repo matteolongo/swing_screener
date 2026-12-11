@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { renderWithProviders } from '@/test/utils';
+import { server } from '@/test/mocks/server';
+import { mockConfig } from '@/test/mocks/handlers';
 import StrategyCapitalRiskSummary from './StrategyCapitalRiskSummary';
 import type { Strategy } from '@/features/strategy/types';
 import { t } from '@/i18n/t';
@@ -96,24 +100,24 @@ const strategy: Strategy = {
 
 describe('StrategyCapitalRiskSummary', () => {
   it('renders the strategy capital risk snapshot', () => {
-    render(<StrategyCapitalRiskSummary strategy={strategy} />);
+    renderWithProviders(<StrategyCapitalRiskSummary strategy={strategy} />);
 
     expect(screen.getByText(t('strategyCapitalRisk.title'))).toBeInTheDocument();
     expect(screen.getByText(t('strategyCapitalRisk.accountSize'))).toBeInTheDocument();
-    expect(screen.getAllByText('$800.00')).toHaveLength(2);
-    expect(screen.getByText('$20.00')).toBeInTheDocument();
+    expect(screen.getAllByText('€800.00')).toHaveLength(2);
+    expect(screen.getByText('€20.00')).toBeInTheDocument();
   });
 
   it('renders the compact header variant', () => {
-    render(<StrategyCapitalRiskSummary strategy={strategy} variant="compact" />);
+    renderWithProviders(<StrategyCapitalRiskSummary strategy={strategy} variant="compact" />);
 
     expect(screen.getByText('Balanced')).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`${t('strategyCapitalRisk.account')} \\$800\\.00`))).toBeInTheDocument();
-    expect(screen.getByText(t('strategyCapitalRisk.riskPerTrade', { amount: '$20.00', pct: '+2.5%' }))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${t('strategyCapitalRisk.account')} €800\\.00`))).toBeInTheDocument();
+    expect(screen.getByText(t('strategyCapitalRisk.riskPerTrade', { amount: '€20.00', pct: '+2.5%' }))).toBeInTheDocument();
   });
 
   it('uses effective equity when a portfolio equity snapshot is provided', () => {
-    render(
+    renderWithProviders(
       <StrategyCapitalRiskSummary
         strategy={strategy}
         equitySnapshot={{ effectiveAccountSize: 925, realizedPnl: 125 }}
@@ -121,8 +125,20 @@ describe('StrategyCapitalRiskSummary', () => {
       />,
     );
 
-    expect(screen.getByText(/Equity \$925.00/)).toBeInTheDocument();
-    expect(screen.getByText(/Realized P&L \+\$125.00/)).toBeInTheDocument();
-    expect(screen.getByText(/Risk \/ trade \$23.13/)).toBeInTheDocument();
+    expect(screen.getByText(/Equity €925.00/)).toBeInTheDocument();
+    expect(screen.getByText(/Realized P&L \+€125.00/)).toBeInTheDocument();
+    expect(screen.getByText(/Risk \/ trade €23.13/)).toBeInTheDocument();
+  });
+
+  it('formats amounts in the configured account currency', async () => {
+    server.use(
+      http.get('*/api/config', () =>
+        HttpResponse.json({ ...mockConfig, risk: { ...mockConfig.risk, account_currency: 'USD' } }),
+      ),
+    );
+    renderWithProviders(<StrategyCapitalRiskSummary strategy={strategy} />);
+
+    expect(await screen.findByText('$20.00')).toBeInTheDocument();
+    expect(screen.queryByText('€800.00')).not.toBeInTheDocument();
   });
 });

@@ -1477,6 +1477,11 @@ export const messagesEn = {
       },
     },
   },
+  notFound: {
+    title: 'Page not found',
+    description: 'There is no page at {{path}}. The link may be old or mistyped.',
+    action: 'Go to Daily review',
+  },
   header: {
     brand: 'Swing Screener',
     gettingStarted: 'Getting started',

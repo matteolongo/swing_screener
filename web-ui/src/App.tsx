@@ -6,6 +6,7 @@ import ErrorBoundary from './components/common/ErrorBoundary';
 import { migrateRemovedUniverseIds } from '@/features/screener/universeStorage';
 import { AuthProvider } from '@/features/auth/AuthProvider';
 import { LoginGate } from '@/features/auth/LoginGate';
+import NotFound from './pages/NotFound';
 
 migrateRemovedUniverseIds(localStorage);
 
@@ -47,7 +48,7 @@ function App() {
                 <Route path="strategy" element={<ErrorBoundary><Strategy /></ErrorBoundary>} />
                 <Route path="onboarding" element={<Onboarding />} />
 
-                <Route path="*" element={<Navigate to="/today" replace />} />
+                <Route path="*" element={<NotFound />} />
               </Route>
                 </Routes>
               </Suspense>
