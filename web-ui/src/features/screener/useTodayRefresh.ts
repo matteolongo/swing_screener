@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { refetchTodayPortfolio } from '@/features/dailyReview/api';
 import { runScreener } from './api';
@@ -31,15 +32,28 @@ function refreshSelection(result: ScreenerResponse, sourceId: string | undefined
   }
 }
 
+/** A Today snapshot younger than this is reused on app load instead of rescanning. */
+export const AUTO_SCAN_MAX_AGE_MS = 15 * 60 * 1000;
+
+function isRecent(completedAt: string | undefined): boolean {
+  const time = completedAt ? Date.parse(completedAt) : Number.NaN;
+  return Number.isFinite(time) && Date.now() - time < AUTO_SCAN_MAX_AGE_MS;
+}
+
 export function useTodayRefresh() {
   const queryClient = useQueryClient();
   const strategy = useActiveStrategyQuery();
   const initialized = useScreenerStore((state) => state.todayRunInitialized);
   const completedAt = useScreenerStore((state) => state.todayRun?.completedAt);
   const policy = strategy.data ? JSON.stringify(strategy.data) : null;
+  // Decided once per mount: a reload right after a scan reuses it; a policy change still rescans.
+  const skippedPolicy = useRef<string | null | undefined>(undefined);
+  if (skippedPolicy.current === undefined && initialized && policy !== null) {
+    skippedPolicy.current = isRecent(completedAt) ? policy : null;
+  }
   const scan = useQuery({
     queryKey: queryKeys.todayScan(policy),
-    enabled: initialized && policy !== null,
+    enabled: initialized && policy !== null && policy !== skippedPolicy.current,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

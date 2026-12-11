@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 import logging
+import threading
 import math
 import os
+import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any, Optional
@@ -39,7 +44,7 @@ from api.services.order_approval_token import (
 from api.services.portfolio_service import PortfolioService
 from api.services.same_symbol_reentry import SameSymbolReentryEvaluator
 from api.services.screener_fx import resolve_fx_conversion
-from api.services.run_jobs import get_screener_run_manager
+from api.services.run_jobs import JobCancelled, get_screener_run_manager, report_job_phase
 from api.utils.converters import to_iso as _to_iso
 from swing_screener.data import sector_rotation
 from swing_screener.data.currency import detect_currency
@@ -209,6 +214,7 @@ def _fetch_ohlcv_chunked(
     """Fetch OHLCV in chunks using provider."""
     frames: list[pd.DataFrame] = []
     for i in range(0, len(tickers), chunk_size):
+        report_job_phase()
         chunk = tickers[i : i + chunk_size]
         df = provider.fetch_ohlcv(
             chunk,
@@ -230,6 +236,43 @@ def _fetch_ohlcv_chunked(
         bool(frame.attrs.get("stale_cache_fallback")) for frame in frames
     )
     return normalize_ohlcv(out)
+
+
+@contextmanager
+def _timed_phase(timings: dict[str, float], name: str):
+    report_job_phase(name)
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        timings[name] = time.perf_counter() - started
+        logger.info("Screener phase %s took %.2fs", name, timings[name])
+
+
+def _log_run_summary(
+    ctx: "_RunContext | None",
+    timings: dict[str, float],
+    started: float,
+    outcome: str,
+    provider: str,
+) -> None:
+    requested_set = set(ctx.tickers) - {ctx.benchmark} if ctx else set()
+    requested = len(requested_set)
+    received = ctx.market_data_ticker_count if ctx else 0
+    health = (ctx.market_health if ctx else None) or {}
+    logger.info(
+        "Screener summary: outcome=%s tickers_requested=%s received=%s missing=%s "
+        "duration=%.2fs provider=%s source_status=%s source_warnings=%s phases=%s",
+        outcome,
+        requested,
+        received,
+        max(requested - received, 0),
+        time.perf_counter() - started,
+        provider,
+        health.get("status", "unknown"),
+        ",".join(health.get("warnings") or []) or "-",
+        " ".join(f"{name}={secs:.2f}s" for name, secs in timings.items()) or "-",
+    )
 
 
 def _market_data_cache_policy(
@@ -260,7 +303,8 @@ def _apply_market_data_provenance(ctx: "_RunContext", *frames: pd.DataFrame) -> 
     warnings = list(health.get("warnings") or [])
     if "stale_cache_fallback" not in warnings:
         warnings.append("stale_cache_fallback")
-    health.update({"status": "degraded", "warnings": warnings})
+    status = "failed" if health.get("status") == "failed" else "degraded"
+    health.update({"status": status, "warnings": warnings})
     ctx.market_health = health
 
 
@@ -448,6 +492,12 @@ class ScreenerRunPolicy:
     @classmethod
     def read_only(cls) -> "ScreenerRunPolicy":
         return cls(write_eval_cache=False, write_review_artifacts=False)
+
+
+# Async launches still queued/running, keyed by ScreenerService.run_key, so an
+# identical launch (e.g. a page reload) joins the existing job.
+_ACTIVE_ASYNC_RUNS: dict[str, str] = {}
+_ACTIVE_ASYNC_RUNS_LOCK = threading.Lock()
 
 
 class ScreenerService:
@@ -843,10 +893,17 @@ class ScreenerService:
         ctx.overall_last_bar = _to_iso(ctx.ohlcv.index.max())
         ctx.market_health = self._provider.get_source_health().to_dict()
         _apply_market_data_provenance(ctx, primary_ohlcv, sector_ohlcv, bench_df)
+        if "circuit_open" in (ctx.market_health or {}).get("warnings", []):
+            ctx.warnings.append(
+                "Market data provider paused after repeated failures: tickers without "
+                "fresh data are missing or served from stale cache this run."
+            )
 
         # Detect tickers that failed to download and surface them as warnings
         if "Close" in ctx.ohlcv.columns.get_level_values(0):
-            present = set(ctx.ohlcv["Close"].columns.tolist())
+            closes = ctx.ohlcv["Close"]
+            # A column with no real close (e.g. unknown symbol returned as all-NaN) is not data.
+            present = {t for t in closes.columns if closes[t].notna().any()}
             requested_set = set(ctx.tickers) - {ctx.benchmark}
             ctx.market_data_ticker_count = len(requested_set & present)
             missing = sorted(requested_set - present)
@@ -1635,6 +1692,10 @@ class ScreenerService:
         strategy_override: Optional[dict] = None,
         run_policy: ScreenerRunPolicy | None = None,
     ) -> ScreenerResponse:
+        started = time.perf_counter()
+        timings: dict[str, float] = {}
+        ctx: _RunContext | None = None
+        outcome = "failed"
         try:
             ctx = _RunContext(
                 request=request,
@@ -1643,14 +1704,18 @@ class ScreenerService:
                 combined_priority_cfg=CombinedPriorityConfig(),
                 run_policy=run_policy or ScreenerRunPolicy(),
             )
-            requested_top = self._resolve_universe_and_window(ctx)
+            with _timed_phase(timings, "universe"):
+                requested_top = self._resolve_universe_and_window(ctx)
 
-            self._build_signals_and_fetch_ohlcv(ctx, requested_top)
+            with _timed_phase(timings, "market_data"):
+                self._build_signals_and_fetch_ohlcv(ctx, requested_top)
 
             self._build_run_configs(ctx, requested_top)
 
-            results = self._run_daily_report(ctx, requested_top)
+            with _timed_phase(timings, "signals"):
+                results = self._run_daily_report(ctx, requested_top)
             if results is None:
+                outcome = "no_results"
                 return ScreenerResponse(
                     candidates=[],
                     asof_date=ctx.asof_str,
@@ -1665,14 +1730,16 @@ class ScreenerService:
                 )
 
             self._load_order_state(ctx)
-            candidates = self._build_candidates(ctx, results)
+            with _timed_phase(timings, "candidates"):
+                candidates = self._build_candidates(ctx, results)
 
             candidates, same_symbol_suppressed_count, same_symbol_add_on_count = (
                 self._apply_same_symbol_filter(ctx, candidates)
             )
-            candidates = self._enrich_and_rank(
-                ctx, candidates, requested_top, same_symbol_suppressed_count
-            )
+            with _timed_phase(timings, "enrich_rank"):
+                candidates = self._enrich_and_rank(
+                    ctx, candidates, requested_top, same_symbol_suppressed_count
+                )
             strategy_id = ""
             active_strategy_revision = ""
             if self._approval_signer is not None:
@@ -1725,8 +1792,12 @@ class ScreenerService:
                 same_symbol_add_on_count=same_symbol_add_on_count,
             )
             logger.info("Screener completed: candidates=%s", len(candidates))
+            outcome = "ok"
             return response
 
+        except JobCancelled:
+            outcome = "cancelled"
+            raise
         except DomainError:
             raise
         except ValueError as exc:
@@ -1738,6 +1809,19 @@ class ScreenerService:
         except Exception:
             logger.exception("Unexpected screener error")
             raise ServiceError("Screener failed unexpectedly")
+        finally:
+            _log_run_summary(
+                ctx, timings, started, outcome, self._provider.get_provider_name()
+            )
+
+    def run_key(self, request: ScreenerRequest) -> str:
+        """Identity of a run: the request plus the strategy it resolves to."""
+        payload = json.dumps(
+            [request.model_dump(mode="json"), self._resolve_strategy(request.strategy_id)],
+            sort_keys=True,
+            default=str,
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def start_run_async(
         self, request: ScreenerRequest, on_complete=None
@@ -1757,9 +1841,17 @@ class ScreenerService:
                     logger.warning("Screener run on_complete hook failed: %s", exc)
             return result
 
+        key = self.run_key(request)
         manager = get_screener_run_manager()
-        job_id = manager.start_job(run_fn=_run)
-        job = manager.get_job(job_id)
+        with _ACTIVE_ASYNC_RUNS_LOCK:
+            active_id = _ACTIVE_ASYNC_RUNS.get(key)
+            job = manager.get_job(active_id) if active_id else None
+            if job is not None and job.status not in manager.terminal_statuses:
+                logger.info("Screener run joins active job %s", job.job_id)
+            else:
+                job_id = manager.start_job(run_fn=_run)
+                _ACTIVE_ASYNC_RUNS[key] = job_id
+                job = manager.get_job(job_id)
         if job is None:
             raise ServiceError("Failed to start screener run.")
         return ScreenerRunLaunchResponse(
@@ -1781,4 +1873,11 @@ class ScreenerService:
             error=job.error,
             created_at=job.created_at,
             updated_at=job.updated_at,
+            phase=job.phase,
         )
+
+    def cancel_run(self, job_id: str) -> ScreenerRunStatusResponse:
+        """Request cancellation of an active run and return its current status."""
+        if get_screener_run_manager().cancel_job(job_id):
+            logger.info("Screener run %s cancellation requested", job_id)
+        return self.get_run_status(job_id)

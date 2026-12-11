@@ -1,5 +1,6 @@
 export const messagesEn = {
   common: {
+    loadingPage: 'Loading page',
     actions: {
       back: 'Back',
       close: 'Close',
@@ -743,6 +744,12 @@ export const messagesEn = {
     notProbeable: 'No probe',
     checkedAt: 'Tested {{time}}',
     probeError: 'Error: {{message}}',
+    circuitOpen: 'Paused after repeated failures · retry after {{time}}',
+    circuitHalfOpen: 'Paused after repeated failures · next request tests recovery',
+    lastSuccess: 'Last successful request {{time}}',
+    lastSuccessNever: 'No successful request since the server started',
+    roleInUse: 'In use',
+    roleAlternative: 'Alternative · not selected',
     fallbacks: {
       title: 'Recent fallbacks',
       empty: 'No fallbacks recorded since the server started.',
@@ -1473,6 +1480,11 @@ export const messagesEn = {
       },
     },
   },
+  notFound: {
+    title: 'Page not found',
+    description: 'There is no page at {{path}}. The link may be old or mistyped.',
+    action: 'Go to Daily review',
+  },
   header: {
     brand: 'Swing Screener',
     gettingStarted: 'Getting started',
@@ -1851,7 +1863,9 @@ export const messagesEn = {
     },
     running: {
       waiting: 'Screener running…',
-      description: 'Waiting for the scan result. These are the operations in the scan; progress is not available yet.',
+      description: 'Waiting for the server to report the first step.',
+      stepOf: 'Step {{current}} of {{total}}, as reported by the server.',
+      cancel: 'Cancel scan',
       steps: {
         preparingUniverse: 'Preparing universe',
         downloadingPrices: 'Downloading prices',
@@ -3347,7 +3361,7 @@ export const messagesEn = {
       noSourceRun: 'No screener run is selected for Today. Run the screener and keep “Use this run for Today” selected.',
     },
     keyboard: {
-      hint: 'j/k navigate · Enter select',
+      hint: 'Keyboard: j/k move · / search · Esc closes details',
     },
     pendingBadge: {
       singular: '{{count}} pending order',

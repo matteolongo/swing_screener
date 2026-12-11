@@ -21,6 +21,7 @@ export const API_ENDPOINTS = {
   // Screener
   screenerRun: '/api/screener/run',
   screenerRunStatus: (jobId: string) => `/api/screener/run/${jobId}`,
+  screenerRunCancel: (jobId: string) => `/api/screener/run/${jobId}/cancel`,
 
   // Symbol pool
   poolPresets: '/api/pool/presets',

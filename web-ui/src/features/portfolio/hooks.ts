@@ -54,10 +54,11 @@ function idempotencyKeyForMutation(variables: object): string {
   return key;
 }
 
-export function useOrders(status: OrderFilterStatus) {
+export function useOrders(status: OrderFilterStatus, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.orders(status),
     queryFn: () => fetchOrders(status),
+    enabled: options.enabled ?? true,
   });
 }
 
@@ -110,10 +111,11 @@ export function useCancelOrderMutation() {
   });
 }
 
-export function usePositions(status: PositionFilterStatus) {
+export function usePositions(status: PositionFilterStatus, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.positions(status),
     queryFn: () => fetchPositions(status),
+    enabled: options.enabled ?? true,
   });
 }
 

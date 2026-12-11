@@ -199,4 +199,27 @@ describe('CandidateQueue', () => {
     await user.click(screen.getByRole('button', { name: `${t('cockpit.queue.details')} ADYEN` }));
     expect(seen).toEqual(['ADYEN']);
   });
+
+  it('moves through rows with j/k from a focused row and focuses search with /', async () => {
+    const seen: string[] = [];
+    const { user } = renderWithProviders(
+      <CandidateQueue onSelectTicker={(ticker) => { seen.push(ticker); }} />,
+    );
+
+    await user.keyboard('j');
+    expect(seen).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: `${t('cockpit.queue.details')} ADYEN` }));
+    await user.keyboard('j');
+    expect(screen.getByRole('button', { name: `${t('cockpit.queue.details')} ASML` })).toHaveFocus();
+    await user.keyboard('k');
+    expect(seen).toEqual(['ADYEN', 'ASML', 'ADYEN']);
+    expect(screen.getByRole('button', { name: `${t('cockpit.queue.details')} ADYEN` })).toHaveAttribute('aria-current', 'true');
+
+    await user.keyboard('/');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    await user.keyboard('j');
+    expect(seen).toHaveLength(3);
+    expect(screen.getByRole('searchbox')).toHaveValue('j');
+  });
 });

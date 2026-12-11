@@ -2,6 +2,7 @@ import { API_ENDPOINTS } from '@/lib/api';
 import { apiFetch } from '@/lib/apiFetch';
 import { fetchJson } from '@/lib/fetchJson';
 import { toTaxonomyFilterPayload } from '@/features/pool/types';
+import { beginScan, reportScanPhase } from './scanActivity';
 import {
   ScreenerRequest,
   ScreenerRunLaunchResponseAPI,
@@ -51,9 +52,19 @@ export async function runScreener(request: ScreenerRequest): Promise<ScreenerRes
   const apiRequest = toScreenerRequestPayload(request);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), POLL_BUDGET_MS);
+  let jobId: string | null = null;
+  let cancelled = false;
+  const endScan = beginScan(() => {
+    cancelled = true;
+    controller.abort();
+    if (jobId) {
+      void apiFetch(API_ENDPOINTS.screenerRunCancel(jobId), { method: 'POST' }).catch(() => undefined);
+    }
+  });
 
   try {
-    const res = await apiFetch(API_ENDPOINTS.screenerRun, {
+    // Ask for a background job so the UI can show the real phase and cancel.
+    const res = await apiFetch(`${API_ENDPOINTS.screenerRun}?mode=async`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(apiRequest),
@@ -62,6 +73,7 @@ export async function runScreener(request: ScreenerRequest): Promise<ScreenerRes
 
     if (res.status === 202) {
       const launchPayload: ScreenerRunLaunchResponseAPI = await res.json();
+      jobId = launchPayload.job_id;
       return await pollScreenerRunResult(launchPayload.job_id, controller.signal);
     }
 
@@ -72,10 +84,12 @@ export async function runScreener(request: ScreenerRequest): Promise<ScreenerRes
     const apiResponse: ScreenerResponseAPI = await res.json();
     return transformScreenerResponse(apiResponse);
   } catch (error) {
+    if (cancelled) throw new Error('Screener run cancelled.');
     if (controller.signal.aborted) throw new Error('Screener run timed out. Please try again.');
     throw error;
   } finally {
     clearTimeout(timeout);
+    endScan();
   }
 }
 
@@ -90,14 +104,16 @@ async function pollScreenerRunResult(jobId: string, signal: AbortSignal): Promis
   let delayMs = POLL_INITIAL_DELAY_MS;
 
   while (Date.now() - startedAt < POLL_BUDGET_MS) {
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     const statusPayload = await fetchJson<ScreenerRunStatusResponseAPI>(
       API_ENDPOINTS.screenerRunStatus(jobId),
       { errorMessage: 'Failed to fetch screener run status', signal }
     );
+    reportScanPhase(statusPayload.phase);
     if (statusPayload.status === 'completed' && statusPayload.result) {
       return transformScreenerResponse(statusPayload.result);
     }
-    if (statusPayload.status === 'error') {
+    if (statusPayload.status === 'error' || statusPayload.status === 'cancelled') {
       throw new Error(statusPayload.error || 'Screener run failed');
     }
 

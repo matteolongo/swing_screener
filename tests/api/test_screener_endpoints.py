@@ -2034,3 +2034,28 @@ def test_screener_asof_date_preserves_calendar_dates_and_default(value, expected
     from api.models.screener import ScreenerRequest
 
     assert ScreenerRequest(asof_date=value).asof_date == expected
+
+
+def test_screener_warns_when_market_data_circuit_is_open(monkeypatch):
+    mock_provider = _create_mock_provider(_ohlcv_with_spy())
+    mock_provider.get_source_health.return_value = DataSourceHealth(
+        provider="yfinance",
+        domain="market_data",
+        status="failed",
+        quality_score=0.0,
+        delay_policy="circuit_open",
+        warnings=["unofficial_provider", "circuit_open"],
+    )
+    monkeypatch.setattr(
+        screener_service, "get_market_data_provider", lambda **kwargs: mock_provider
+    )
+    monkeypatch.setattr(
+        screener_service, "build_daily_report", lambda *args, **kwargs: pd.DataFrame()
+    )
+    monkeypatch.setattr(screener_service, "get_multiple_ticker_info", lambda tickers: {})
+
+    res = TestClient(app).post(
+        "/api/screener/run", json={"universe": "broad_market_stocks", "top": 1}
+    )
+    assert res.status_code == 200
+    assert any("paused after repeated failures" in w for w in res.json()["warnings"])

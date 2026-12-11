@@ -26,6 +26,7 @@ import {
 import { useRefreshUniverseMutation, useSymbolDiscoveryMutation, useUniverseCatalog, useUniverseDetail, useUpdateUniverseBenchmarkMutation } from '@/features/universes/hooks';
 import type { SymbolDiscoveryRequest } from '@/features/universes/types';
 import { useRunScreenerMutation } from '@/features/screener/hooks';
+import { useScanActivity } from '@/features/screener/scanActivity';
 import type { ScreenerCandidate, ScreenerRequest } from '@/features/screener/types';
 import type { DecisionActionFilter } from '@/features/screener/prioritization';
 import type { TaxonomyFilterValues } from '@/features/pool/types';
@@ -174,6 +175,7 @@ function ScreenerRunSection() {
   const [forceRefresh, setForceRefresh] = useState(false);
   const [useForToday, setUseForToday] = useLocalStorage('screener.useForToday', true);
 
+  const scanActive = useScanActivity((state) => state.activeRuns > 0);
   const screenerMutation = useRunScreenerMutation((data, request) => {
     recordScreenerRun(
       data,
@@ -264,7 +266,7 @@ function ScreenerRunSection() {
             setRequireWeeklyUptrend={setRequireWeeklyUptrend}
             actionFilter={actionFilter}
             setActionFilter={setActionFilter}
-            isLoading={screenerMutation.isPending}
+            isLoading={screenerMutation.isPending || scanActive}
             onRun={handleRunScreener}
             isCollapsed={isFormCollapsed}
             onToggleCollapsed={() => setIsFormCollapsed(!isFormCollapsed)}
@@ -277,7 +279,7 @@ function ScreenerRunSection() {
           <div className="text-sm text-muted">{t('common.table.loading')}</div>
         )}
 
-        {screenerMutation.isPending && <ScreenerRunningPanel />}
+        {(screenerMutation.isPending || scanActive) && <ScreenerRunningPanel />}
 
         {screenerMutation.isError ? (
           <div className="p-3 bg-danger/10 border border-danger/40 rounded-lg">

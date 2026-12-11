@@ -1,11 +1,12 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { screen, act, within } from '@testing-library/react';
+import { screen, act, within, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '@/test/utils';
 import { t } from '@/i18n/t';
 
 import ScreenerInboxPanel, { currencyFilterToRequest, ScreenerRunningPanel } from './ScreenerInboxPanel';
 import { useScreenerStore } from '@/stores/screenerStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { useScanActivity } from '@/features/screener/scanActivity';
 
 describe('currencyFilterToRequest', () => {
   it('does not force currencies when the filter is all', () => {
@@ -58,6 +59,33 @@ describe('ScreenerRunningPanel', () => {
     for (const step of ['preparingUniverse', 'downloadingPrices', 'scoringSetups', 'applyingRisk', 'buildingPlans'] as const) {
       expect(screen.getByText(t(`screener.running.steps.${step}`))).not.toHaveClass('line-through');
     }
+  });
+});
+
+describe('ScreenerRunningPanel with server progress', () => {
+  afterEach(() => {
+    useScanActivity.setState({ activeRuns: 0, phase: null, cancel: null });
+  });
+
+  it('marks only the step the server reports and cancels on click', () => {
+    const cancel = vi.fn();
+    useScanActivity.setState({ activeRuns: 1, phase: 'signals', cancel });
+    renderWithProviders(<ScreenerRunningPanel />);
+
+    expect(screen.getByText(t('screener.running.steps.scoringSetups')).closest('li')).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByText(t('screener.running.steps.applyingRisk')).closest('li')).not.toHaveAttribute('aria-current');
+    expect(screen.getByText(t('screener.running.stepOf', { current: 3, total: 5 }))).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: t('screener.running.cancel') }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables Run while another scan (e.g. the Today refresh) is active', async () => {
+    useScanActivity.setState({ activeRuns: 1, phase: null, cancel: vi.fn() });
+    renderWithProviders(<ScreenerInboxPanel />);
+
+    expect(await screen.findByRole('button', { name: t('screener.controls.running') })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent(t('screener.running.waiting'));
   });
 });
 

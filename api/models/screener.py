@@ -401,15 +401,16 @@ class ScreenerResponse(BaseModel):
 
 class ScreenerRunLaunchResponse(BaseModel):
     job_id: str
-    status: Literal["queued", "running", "completed", "error"]
+    status: Literal["queued", "running", "completed", "error", "cancelled"]
     created_at: str
     updated_at: str
 
 
 class ScreenerRunStatusResponse(BaseModel):
     job_id: str
-    status: Literal["queued", "running", "completed", "error"]
+    status: Literal["queued", "running", "completed", "error", "cancelled"]
     result: Optional[ScreenerResponse] = None
     error: Optional[str] = None
     created_at: str
     updated_at: str
+    phase: Optional[str] = None

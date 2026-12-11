@@ -8,10 +8,12 @@ of returning 404, and only terminal jobs are evicted when the store is full.
 
 from __future__ import annotations
 
+from contextvars import ContextVar, copy_context
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
-from functools import cache
+from functools import cache, partial
 import json
+import time
 import logging
 from pathlib import Path
 import threading
@@ -28,6 +30,23 @@ logger = logging.getLogger(__name__)
 
 JobT = TypeVar("JobT")
 ResultT = TypeVar("ResultT", bound=BaseModel)
+
+
+def _replace_with_retry(src: Path, dst: Path, attempts: int = 20, delay: float = 0.01) -> None:
+    """Atomic replace that tolerates a concurrent reader on Windows.
+
+    Windows refuses to replace a file another thread holds open (Python opens files without
+    FILE_SHARE_DELETE), raising PermissionError / WinError 5 while a status poll reads the job file.
+    The reader closes it within milliseconds, so retry briefly instead of dropping the update.
+    """
+    for attempt in range(attempts):
+        try:
+            src.replace(dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(delay * (attempt + 1))
 
 
 def _now_iso() -> str:
@@ -87,7 +106,7 @@ class JobStore(Generic[JobT]):
                 json.dumps(self._serialize_job(job), indent=2, ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
-            tmp.replace(target)
+            _replace_with_retry(tmp, target)
         except Exception as exc:
             logger.warning(
                 "Failed to persist %s job %s to %s: %s", self.label, job.job_id, target, exc
@@ -125,7 +144,9 @@ class JobStore(Generic[JobT]):
             self._jobs[job.job_id] = job
             self._trim_jobs_locked()
         self._write_job_to_disk(job)
-        threading.Thread(target=target, kwargs=kwargs, daemon=True).start()
+        # Carry the request id (and other context vars) into the job's logs.
+        context = copy_context()
+        threading.Thread(target=partial(context.run, target), kwargs=kwargs, daemon=True).start()
         return job.job_id
 
     def get_job(self, job_id: str) -> Optional[JobT]:
@@ -174,21 +195,52 @@ class JobStore(Generic[JobT]):
 @dataclass
 class RunJob(Generic[ResultT]):
     job_id: str
-    status: str  # queued | running | completed | error
+    status: str  # queued | running | completed | error | cancelled
     result: Optional[ResultT]
     error: Optional[str]
     created_at: str
     updated_at: str
+    phase: Optional[str] = None
+
+
+class JobCancelled(Exception):
+    """Raised inside a job when its cancellation was requested."""
+
+
+_current_job: ContextVar[tuple["RunManager", str] | None] = ContextVar("current_job", default=None)
+
+
+def report_job_phase(phase: str | None = None) -> None:
+    """Record the running job's phase and stop it if cancelled; no-op outside a job."""
+    current = _current_job.get()
+    if current is None:
+        return
+    manager, job_id = current
+    if job_id in manager._cancel_requested:
+        raise JobCancelled()
+    if phase:
+        manager._modify(job_id, phase=phase)
 
 
 class RunManager(JobStore[RunJob[ResultT]]):
     """Jobs whose run function returns one Pydantic response model."""
 
     result_model: ClassVar[type[BaseModel]]
-    statuses = frozenset({"queued", "running", "completed", "error"})
-    terminal_statuses = frozenset({"completed", "error"})
+    statuses = frozenset({"queued", "running", "completed", "error", "cancelled"})
+    terminal_statuses = frozenset({"completed", "error", "cancelled"})
     failed_status = "error"
     interrupted_error = "Run interrupted by API restart."
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._cancel_requested: set[str] = set()
+
+    def cancel_job(self, job_id: str) -> bool:
+        """Ask an active job to stop at its next checkpoint; False if not active."""
+        job = self.get_job(job_id)
+        if job is None or job.status in self.terminal_statuses:
+            return False
+        self._cancel_requested.add(job_id)
+        return True
 
     def _serialize_job(self, job: RunJob[ResultT]) -> dict:
         return {
@@ -205,6 +257,7 @@ class RunManager(JobStore[RunJob[ResultT]]):
             error=str(payload.get("error")) if payload.get("error") else None,
             created_at=str(payload.get("created_at", now)),
             updated_at=str(payload.get("updated_at", now)),
+            phase=str(payload["phase"]) if payload.get("phase") else None,
         )
 
     def start_job(self, *, run_fn: Callable[[], ResultT]) -> str:
@@ -214,12 +267,20 @@ class RunManager(JobStore[RunJob[ResultT]]):
 
     def _run_job(self, *, job_id: str, run_fn: Callable[[], ResultT]) -> None:
         self._modify(job_id, status="running", result=None, error=None)
+        token = _current_job.set((self, job_id))
         try:
+            report_job_phase()
             result = run_fn()
             self._modify(job_id, status="completed", result=result, error=None)
+        except JobCancelled:
+            logger.info("%s job %s cancelled", self.label, job_id)
+            self._modify(job_id, status="cancelled", result=None, error="Cancelled by user.")
         except Exception as exc:  # noqa: BLE001 - surface as failed job
             logger.exception("%s job %s failed", self.label, job_id)
             self._modify(job_id, status="error", result=None, error=str(exc))
+        finally:
+            _current_job.reset(token)
+            self._cancel_requested.discard(job_id)
 
 
 class ScreenerRunManager(RunManager[ScreenerResponse]):

@@ -29,6 +29,19 @@ def dump_yaml_file(path: Path, payload: Any) -> None:
     tmp_path.replace(path)
 
 
+def _file_signature(path: Path) -> tuple[int, int, int] | None:
+    """Change marker for the cache: mtime alone is not enough on Windows.
+
+    NTFS updates mtime from a coarse clock, so two writes a moment apart often share st_mtime_ns.
+    dump_yaml_file replaces the file, which gives it a new file id (st_ino), and size usually differs.
+    """
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+
+
 class CachedYamlFile:
     def __init__(
         self,
@@ -41,7 +54,7 @@ class CachedYamlFile:
         self._default_factory = default_factory
         self._fallback_path = fallback_path
         self._lock = threading.Lock()
-        self._mtime_ns: int | None = None
+        self._signature: tuple[int, int, int] | None = None
         self._cached: Any = None
 
     def _read_uncached(self) -> Any:
@@ -55,17 +68,17 @@ class CachedYamlFile:
 
     def load(self) -> Any:
         with self._lock:
-            current_mtime = self.path.stat().st_mtime_ns if self.path.exists() else None
-            if current_mtime is not None and self._mtime_ns == current_mtime and self._cached is not None:
+            current = _file_signature(self.path)
+            if current is not None and self._signature == current and self._cached is not None:
                 return deepcopy(self._cached)
             payload = self._read_uncached()
             self._cached = deepcopy(payload)
-            self._mtime_ns = current_mtime
+            self._signature = current
             return payload
 
     def save(self, payload: Any) -> Any:
         with self._lock:
             dump_yaml_file(self.path, payload)
-            self._mtime_ns = self.path.stat().st_mtime_ns
+            self._signature = _file_signature(self.path)
             self._cached = deepcopy(payload)
             return deepcopy(payload)

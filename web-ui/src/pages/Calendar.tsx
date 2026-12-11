@@ -84,7 +84,7 @@ export default function Calendar() {
   }, [data]);
 
   return (
-    <div className="mx-auto min-w-0 max-w-4xl space-y-5 pb-8">
+    <div className="mx-auto min-w-0 max-w-[1440px] space-y-5 pb-8">
       <WorkspaceIntro label={t('sidebar.nav.workspace')} title={t('calendarPage.title')} description={t('calendarPage.subtitle')} />
 
       <div className="mb-6 flex flex-wrap gap-3">

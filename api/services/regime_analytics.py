@@ -8,6 +8,7 @@ import logging
 import pandas as pd
 
 from api.db.repositories import SqlPositionsRepository
+from swing_screener.data.providers.yfinance_provider import YF_DOWNLOAD_LOCK
 from swing_screener.errors import ServiceUnavailableError
 from swing_screener.portfolio.analytics import calculate_portfolio_analytics
 
@@ -129,13 +130,14 @@ class RegimeAnalyticsService:
         fetch_end = (latest + dt.timedelta(days=1)).isoformat()
 
         try:
-            raw = yf.download(
-                benchmark,
-                start=fetch_start,
-                end=fetch_end,
-                progress=False,
-                auto_adjust=True,
-            )
+            with YF_DOWNLOAD_LOCK:
+                raw = yf.download(
+                    benchmark,
+                    start=fetch_start,
+                    end=fetch_end,
+                    progress=False,
+                    auto_adjust=True,
+                )
             if raw is None or raw.empty:
                 raise ServiceUnavailableError("Benchmark data is unavailable.")
 

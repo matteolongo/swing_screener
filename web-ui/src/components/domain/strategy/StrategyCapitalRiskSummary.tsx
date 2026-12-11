@@ -3,6 +3,7 @@ import type { Strategy } from '@/features/strategy/types';
 import { cn } from '@/utils/cn';
 import { formatCurrency, formatRatioAsPercent } from '@/utils/formatters';
 import { t } from '@/i18n/t';
+import { useAccountCurrency } from '@/features/config/hooks';
 
 interface EquitySnapshot {
   effectiveAccountSize: number;
@@ -52,12 +53,13 @@ export default function StrategyCapitalRiskSummary({
   className,
 }: StrategyCapitalRiskSummaryProps) {
   const snapshot = buildRiskSnapshot(strategy, equitySnapshot);
-  const accountSizeLabel = formatOrDash(snapshot.accountSize, (value) => formatCurrency(value));
-  const baseAccountLabel = formatOrDash(snapshot.baseAccountSize, (value) => formatCurrency(value));
-  const realizedPnlLabel = formatOrDash(snapshot.realizedPnl, (value) => `${value >= 0 ? '+' : ''}${formatCurrency(value)}`);
+  const currency = useAccountCurrency();
+  const accountSizeLabel = formatOrDash(snapshot.accountSize, (value) => formatCurrency(value, currency));
+  const baseAccountLabel = formatOrDash(snapshot.baseAccountSize, (value) => formatCurrency(value, currency));
+  const realizedPnlLabel = formatOrDash(snapshot.realizedPnl, (value) => `${value >= 0 ? '+' : ''}${formatCurrency(value, currency)}`);
   const riskPctLabel = formatOrDash(snapshot.riskPct, (value) => formatRatioAsPercent(value));
-  const capitalAtRiskLabel = formatOrDash(snapshot.capitalAtRisk, (value) => formatCurrency(value));
-  const maxPositionLabel = formatOrDash(snapshot.maxPositionValue, (value) => formatCurrency(value));
+  const capitalAtRiskLabel = formatOrDash(snapshot.capitalAtRisk, (value) => formatCurrency(value, currency));
+  const maxPositionLabel = formatOrDash(snapshot.maxPositionValue, (value) => formatCurrency(value, currency));
 
   if (variant === 'compact') {
     return (

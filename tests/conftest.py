@@ -25,3 +25,13 @@ def reset_intelligence_analyzer_singleton():
     intel_router = sys.modules.get("api.routers.intelligence")
     if intel_router is not None:
         intel_router._analyzer = None
+
+
+@pytest.fixture(autouse=True)
+def reset_circuit_breakers():
+    """Provider circuit breakers are process-wide; isolate them per test."""
+    from swing_screener.data.circuit_breaker import reset_breakers
+
+    reset_breakers()
+    yield
+    reset_breakers()

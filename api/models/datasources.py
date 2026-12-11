@@ -16,6 +16,14 @@ class ProbeResultOut(BaseModel):
     checked_at: Optional[str] = None
 
 
+class CircuitStateOut(BaseModel):
+    state: Literal["closed", "open", "half_open"]
+    consecutive_failures: int
+    open_until: Optional[str] = None
+    last_success_at: Optional[str] = None
+    last_error: Optional[str] = None
+
+
 class SourceDescriptorOut(BaseModel):
     id: str
     display_name: str
@@ -27,6 +35,9 @@ class SourceDescriptorOut(BaseModel):
     canary_market: Optional[str] = None
     note: Optional[str] = None
     last_probe: Optional[ProbeResultOut] = None
+    circuit: Optional[CircuitStateOut] = None
+    # market_data only: whether this is the provider the screener uses (SWING_SCREENER_PROVIDER).
+    in_use: Optional[bool] = None
 
 
 class DataSourcesInventoryOut(BaseModel):

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import logging
 import os
-from fastapi import APIRouter, Depends
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
@@ -17,8 +19,13 @@ from api.models.screener import (
 from api.dependencies import get_screener_service, get_screener_history_repo
 from api.services.screener_service import ScreenerService
 from api.repositories.screener_history_repo import ScreenerHistoryRepository
+from api.services.single_flight import SingleFlight
 
 router = APIRouter()
+
+# Identical sync runs in flight at once (e.g. a page reload during a scan)
+# share one execution instead of racing on the market-data provider.
+_SYNC_RUNS: SingleFlight[ScreenerResponse] = SingleFlight()
 
 
 def _resolve_screener_run_mode() -> str:
@@ -51,16 +58,27 @@ def run_screener(
     request: ScreenerRequest,
     service: ScreenerService = Depends(get_screener_service),
     history_repo: ScreenerHistoryRepository = Depends(get_screener_history_repo),
+    mode: Optional[Literal["sync", "async"]] = Query(None),
 ):
-    """Run screener sync (in the threadpool) or launch async job depending on mode."""
-    if _resolve_screener_run_mode() == "async":
+    """Run screener sync (in the threadpool) or launch async job depending on mode.
+
+    ``mode=async`` lets the UI ask for a job so it can show progress and cancel.
+    """
+    if (mode or _resolve_screener_run_mode()) == "async":
         launch = service.start_run_async(
             request,
             on_complete=lambda result: _record_history(history_repo, result),
         )
         return JSONResponse(status_code=202, content=launch.model_dump())
-    result = service.run_screener(request)
-    _record_history(history_repo, result)
+
+    def _run() -> ScreenerResponse:
+        result = service.run_screener(request)
+        _record_history(history_repo, result)
+        return result
+
+    result, joined = _SYNC_RUNS.do(service.run_key(request), _run)
+    if joined:
+        logger.info("Screener run joined an identical run already in progress")
     return result
 
 
@@ -71,3 +89,12 @@ def get_run_status(
 ):
     """Get background screener run status."""
     return service.get_run_status(job_id)
+
+
+@router.post("/run/{job_id}/cancel", response_model=ScreenerRunStatusResponse)
+def cancel_run(
+    job_id: str,
+    service: ScreenerService = Depends(get_screener_service),
+):
+    """Stop an active screener run at its next phase or chunk boundary."""
+    return service.cancel_run(job_id)

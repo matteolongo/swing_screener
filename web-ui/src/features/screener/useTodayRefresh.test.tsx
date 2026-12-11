@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PropsWithChildren } from 'react';
 import { runScreener } from './api';
-import { useTodayRefresh } from './useTodayRefresh';
+import { AUTO_SCAN_MAX_AGE_MS, useTodayRefresh } from './useTodayRefresh';
 import type { ScreenerResponse } from './types';
 import { useScreenerStore } from '@/stores/screenerStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -94,6 +94,29 @@ describe('Today refresh', () => {
     });
   });
 
+  it('reuses a recent Today snapshot on load and still runs on explicit refresh', async () => {
+    useScreenerStore.getState().recordTodayRun(response(50), {
+      request: {}, displayFilters: { recommendedOnly: false, actionFilter: 'all' },
+      completedAt: new Date(Date.now() - 60_000).toISOString(),
+    });
+    const { result } = setup();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(runScreener).not.toHaveBeenCalled();
+    expect(result.current.isRefreshing).toBe(false);
+    act(() => result.current.refresh());
+    await waitFor(() => expect(runScreener).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(useScreenerStore.getState().todayRun?.result.candidates[0].entry).toBe(51));
+  });
+
+  it('rescans on load when the Today snapshot is older than the reuse window', async () => {
+    useScreenerStore.getState().recordTodayRun(response(50), {
+      request: {}, displayFilters: { recommendedOnly: false, actionFilter: 'all' },
+      completedAt: new Date(Date.now() - AUTO_SCAN_MAX_AGE_MS - 1000).toISOString(),
+    });
+    setup();
+    await waitFor(() => expect(runScreener).toHaveBeenCalledTimes(1));
+  });
+
   it('runs again for each explicit refresh and waits for persistence initialization', async () => {
     useScreenerStore.setState({ todayRunInitialized: false });
     const { result } = setup();
@@ -110,7 +133,7 @@ describe('Today refresh', () => {
   });
 
   it('keeps the last successful snapshot on failure and supports retry', async () => {
-    useScreenerStore.getState().recordScreenerRun(response(50), { request: {}, displayFilters: { recommendedOnly: false, actionFilter: 'all' } }, true);
+    useScreenerStore.getState().recordScreenerRun(response(50), { request: {}, displayFilters: { recommendedOnly: false, actionFilter: 'all' }, completedAt: 'stale' }, true);
     const saved = useScreenerStore.getState().todayRun;
     vi.mocked(runScreener).mockRejectedValueOnce(new Error('provider unavailable'));
     const { result } = setup();

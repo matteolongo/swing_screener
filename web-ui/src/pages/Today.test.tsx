@@ -115,6 +115,21 @@ describe('Today page — keyboard navigation syncs with click', () => {
 
     expect(useWorkspaceStore.getState().selectedTicker).toBeNull();
   });
+
+  it('Escape closes the detail panel', async () => {
+    server.use(
+      http.get('*/api/portfolio/orders/local', () => HttpResponse.json({ orders: [], asof: '2026-05-16' })),
+      http.get('*/api/daily-review', () => HttpResponse.json(threeCloseItemReview)),
+    );
+    renderWithProviders(<Today />);
+    fireEvent.click(await screen.findByRole('button', { name: /NVDA/i }));
+    expect(screen.getByTestId('symbol-detail-panel')).toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+
+    expect(useWorkspaceStore.getState().selectedTicker).toBeNull();
+    expect(screen.queryByTestId('symbol-detail-panel')).not.toBeInTheDocument();
+  });
 });
 
 describe('Today page — accessibility', () => {
