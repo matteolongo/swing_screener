@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from functools import cache, partial
 import json
+import time
 import logging
 from pathlib import Path
 import threading
@@ -29,6 +30,23 @@ logger = logging.getLogger(__name__)
 
 JobT = TypeVar("JobT")
 ResultT = TypeVar("ResultT", bound=BaseModel)
+
+
+def _replace_with_retry(src: Path, dst: Path, attempts: int = 20, delay: float = 0.01) -> None:
+    """Atomic replace that tolerates a concurrent reader on Windows.
+
+    Windows refuses to replace a file another thread holds open (Python opens files without
+    FILE_SHARE_DELETE), raising PermissionError / WinError 5 while a status poll reads the job file.
+    The reader closes it within milliseconds, so retry briefly instead of dropping the update.
+    """
+    for attempt in range(attempts):
+        try:
+            src.replace(dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(delay * (attempt + 1))
 
 
 def _now_iso() -> str:
@@ -88,7 +106,7 @@ class JobStore(Generic[JobT]):
                 json.dumps(self._serialize_job(job), indent=2, ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
-            tmp.replace(target)
+            _replace_with_retry(tmp, target)
         except Exception as exc:
             logger.warning(
                 "Failed to persist %s job %s to %s: %s", self.label, job.job_id, target, exc

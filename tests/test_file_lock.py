@@ -242,14 +242,14 @@ class TestLockTimeout:
                 timeout=5,
                 encoding="utf-8",
                 flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
-            ):
+            ) as f:
                 time.sleep(0.5)  # Hold lock
-                data = {"slow": "write"}
-                with open(test_file, "r+") as f:
-                    f.seek(0)
-                    f.truncate()
-                    json.dump(data, f)
-                    f.flush()
+                # Write through the locked handle: on Windows the lock is mandatory, so a second
+                # handle opened by this same thread would be refused (PermissionError).
+                f.seek(0)
+                f.truncate()
+                json.dump({"slow": "write"}, f)
+                f.flush()
             results.append("slow")
 
         def fast_write():
