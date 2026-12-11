@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Menu } from 'lucide-react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Header from './Header';
@@ -8,6 +8,15 @@ import { useOnboardingStore } from '@/stores/onboardingStore';
 import Button from '@/components/common/Button';
 import ModalShell from '@/components/common/ModalShell';
 import { t } from '@/i18n/t';
+
+function PageSkeleton() {
+  return (
+    <div role="status" aria-label={t('common.loadingPage')} className="mx-auto max-w-[1440px] space-y-5 motion-safe:animate-pulse">
+      <div className="h-24 rounded-xl border border-border bg-surface" />
+      <div className="h-64 rounded-xl border border-border bg-surface" />
+    </div>
+  );
+}
 
 export default function MainLayout() {
   const [isDesktop, setIsDesktop] = useState(() => window.matchMedia?.('(min-width: 1024px)').matches ?? true);
@@ -96,7 +105,10 @@ export default function MainLayout() {
           </Button>
         ) : undefined} />
         <main id="main-content" tabIndex={-1} className="min-w-0 bg-background px-4 py-5 sm:px-6 lg:px-7 lg:py-7">
-          <Outlet />
+          {/* Lazy pages load inside the shell, with a skeleton shaped like a page. */}
+          <Suspense fallback={<PageSkeleton />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

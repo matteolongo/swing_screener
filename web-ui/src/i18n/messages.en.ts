@@ -1,5 +1,6 @@
 export const messagesEn = {
   common: {
+    loadingPage: 'Loading page',
     actions: {
       back: 'Back',
       close: 'Close',

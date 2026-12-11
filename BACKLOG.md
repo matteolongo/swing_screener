@@ -8,8 +8,8 @@ Order = priority (top first). The Chief of Staff keeps at least 3 tasks in `todo
 | T-002 | Per-provider circuit breaker with timeout/backoff, surfaced as unavailable/stale | data | pr-open #503 (risk high, NEEDS HUMAN MERGE) | `yfinance_provider.py:320-426` swallows errors and retries ticker-by-ticker (up to 500 calls) |
 | T-003 | Structured logging: uvicorn access format, per-phase scan timings, request-id in job threads | perf | pr-open #504 (stacked on #503; risk low, no auto-merge) | `api/main.py:55-58`, `run_jobs.py:128`; a 3-min scan logs one line |
 | T-004a | Honest scan state: progress, cancel, Run disabled while running | ux | pr-open #505 (stacked on #504; risk low, no auto-merge) | T-004 criteria 1 |
-| T-004b | 404 page + one account currency on Trading book, Risk bar, Strategy | ux | pr-open (stacked on #505; risk low, no auto-merge) | T-004 criteria 2-3 |
-| T-004c | Compact banner, uniform widths, shell while lazy routes load | ux | todo (risk low) | T-004 criterion 4 |
+| T-004b | 404 page + one account currency on Trading book, Risk bar, Strategy | ux | pr-open #506 (stacked on #505; risk low, no auto-merge) | T-004 criteria 2-3 |
+| T-004c | Compact banner, uniform widths, shell while lazy routes load | ux | pr-open (stacked on #506; risk low, no auto-merge) | T-004 criterion 4 |
 | T-004d | Keyboard: j/k rows, `/` search, Esc closes detail | ux | todo (risk low) | T-004 criterion 5 |
 | T-004e | Data Sources role labels + one request per endpoint per screen | ux | todo (risk low) | T-004 labels; T-003 criterion 4 |
 | T-005 | Root cause of Windows `[WinError 5] Access is denied` on atomic replace (5 tests) | bug | todo | 5 tests fail on clean main on Windows |
