@@ -9,6 +9,8 @@ import logging
 import threading
 import math
 import os
+import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from typing import Any, Optional
@@ -233,6 +235,47 @@ def _fetch_ohlcv_chunked(
         bool(frame.attrs.get("stale_cache_fallback")) for frame in frames
     )
     return normalize_ohlcv(out)
+
+
+@contextmanager
+def _timed_phase(timings: dict[str, float], name: str):
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        timings[name] = time.perf_counter() - started
+        logger.info("Screener phase %s took %.2fs", name, timings[name])
+
+
+def _log_run_summary(
+    ctx: "_RunContext | None",
+    timings: dict[str, float],
+    started: float,
+    outcome: str,
+    provider: str,
+) -> None:
+    requested_set = set(ctx.tickers) - {ctx.benchmark} if ctx else set()
+    requested = len(requested_set)
+    received = ctx.market_data_ticker_count if ctx else 0
+    ohlcv = ctx.ohlcv if ctx else None
+    if ohlcv is not None and "Close" in ohlcv.columns.get_level_values(0):
+        # Count only tickers with at least one real close, not all-NaN columns.
+        closes = ohlcv["Close"]
+        received = sum(1 for t in requested_set if t in closes and closes[t].notna().any())
+    health = (ctx.market_health if ctx else None) or {}
+    logger.info(
+        "Screener summary: outcome=%s tickers_requested=%s received=%s missing=%s "
+        "duration=%.2fs provider=%s source_status=%s source_warnings=%s phases=%s",
+        outcome,
+        requested,
+        received,
+        max(requested - received, 0),
+        time.perf_counter() - started,
+        provider,
+        health.get("status", "unknown"),
+        ",".join(health.get("warnings") or []) or "-",
+        " ".join(f"{name}={secs:.2f}s" for name, secs in timings.items()) or "-",
+    )
 
 
 def _market_data_cache_policy(
@@ -1650,6 +1693,10 @@ class ScreenerService:
         strategy_override: Optional[dict] = None,
         run_policy: ScreenerRunPolicy | None = None,
     ) -> ScreenerResponse:
+        started = time.perf_counter()
+        timings: dict[str, float] = {}
+        ctx: _RunContext | None = None
+        outcome = "failed"
         try:
             ctx = _RunContext(
                 request=request,
@@ -1658,14 +1705,18 @@ class ScreenerService:
                 combined_priority_cfg=CombinedPriorityConfig(),
                 run_policy=run_policy or ScreenerRunPolicy(),
             )
-            requested_top = self._resolve_universe_and_window(ctx)
+            with _timed_phase(timings, "universe"):
+                requested_top = self._resolve_universe_and_window(ctx)
 
-            self._build_signals_and_fetch_ohlcv(ctx, requested_top)
+            with _timed_phase(timings, "market_data"):
+                self._build_signals_and_fetch_ohlcv(ctx, requested_top)
 
             self._build_run_configs(ctx, requested_top)
 
-            results = self._run_daily_report(ctx, requested_top)
+            with _timed_phase(timings, "signals"):
+                results = self._run_daily_report(ctx, requested_top)
             if results is None:
+                outcome = "no_results"
                 return ScreenerResponse(
                     candidates=[],
                     asof_date=ctx.asof_str,
@@ -1680,14 +1731,16 @@ class ScreenerService:
                 )
 
             self._load_order_state(ctx)
-            candidates = self._build_candidates(ctx, results)
+            with _timed_phase(timings, "candidates"):
+                candidates = self._build_candidates(ctx, results)
 
             candidates, same_symbol_suppressed_count, same_symbol_add_on_count = (
                 self._apply_same_symbol_filter(ctx, candidates)
             )
-            candidates = self._enrich_and_rank(
-                ctx, candidates, requested_top, same_symbol_suppressed_count
-            )
+            with _timed_phase(timings, "enrich_rank"):
+                candidates = self._enrich_and_rank(
+                    ctx, candidates, requested_top, same_symbol_suppressed_count
+                )
             strategy_id = ""
             active_strategy_revision = ""
             if self._approval_signer is not None:
@@ -1740,6 +1793,7 @@ class ScreenerService:
                 same_symbol_add_on_count=same_symbol_add_on_count,
             )
             logger.info("Screener completed: candidates=%s", len(candidates))
+            outcome = "ok"
             return response
 
         except DomainError:
@@ -1753,6 +1807,10 @@ class ScreenerService:
         except Exception:
             logger.exception("Unexpected screener error")
             raise ServiceError("Screener failed unexpectedly")
+        finally:
+            _log_run_summary(
+                ctx, timings, started, outcome, self._provider.get_provider_name()
+            )
 
     def run_key(self, request: ScreenerRequest) -> str:
         """Identity of a run: the request plus the strategy it resolves to."""

@@ -8,9 +8,10 @@ of returning 404, and only terminal jobs are evicted when the store is full.
 
 from __future__ import annotations
 
+from contextvars import copy_context
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
-from functools import cache
+from functools import cache, partial
 import json
 import logging
 from pathlib import Path
@@ -125,7 +126,9 @@ class JobStore(Generic[JobT]):
             self._jobs[job.job_id] = job
             self._trim_jobs_locked()
         self._write_job_to_disk(job)
-        threading.Thread(target=target, kwargs=kwargs, daemon=True).start()
+        # Carry the request id (and other context vars) into the job's logs.
+        context = copy_context()
+        threading.Thread(target=partial(context.run, target), kwargs=kwargs, daemon=True).start()
         return job.job_id
 
     def get_job(self, job_id: str) -> Optional[JobT]:

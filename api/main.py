@@ -55,6 +55,11 @@ LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] [req=%(request_id)s] %(messag
 logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, stream=sys.stdout)
 for _handler in logging.getLogger().handlers:
     _handler.addFilter(RequestIdLogFilter())
+# uvicorn installs its own handlers before importing the app; route its server
+# and access logs through the root handler so every line shares one format.
+for _name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+    logging.getLogger(_name).handlers.clear()
+    logging.getLogger(_name).propagate = True
 logger = logging.getLogger("swing_screener.api")
 
 # yfinance logs ERROR for expected "ticker not found" situations (delisted symbols,

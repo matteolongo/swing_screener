@@ -741,12 +741,15 @@ def _make_screener_service(tmp_path):
     return svc, eval_cache, mock_provider
 
 
-def test_run_screener_response_counts_distinct_pipeline_stages(tmp_path, monkeypatch):
+def test_run_screener_response_counts_distinct_pipeline_stages(tmp_path, monkeypatch, caplog):
     import api.services.screener_service as screener_svc_mod
     from api.models.screener import ScreenerRequest
 
     svc, _eval_cache, mock_provider = _make_screener_service(tmp_path)
-    mock_provider.fetch_ohlcv.return_value = _make_ohlcv(["AAA", "BBB", "SPY"])
+    ohlcv = _make_ohlcv(["AAA", "BBB", "SPY", "EMPTY"])
+    for field in ("Open", "High", "Low", "Close", "Volume"):
+        ohlcv[(field, "EMPTY")] = float("nan")
+    mock_provider.fetch_ohlcv.return_value = ohlcv
 
     def fake_build_daily_report(*args, **kwargs):
         idx = ["AAA", "BBB"]
@@ -808,16 +811,17 @@ def test_run_screener_response_counts_distinct_pipeline_stages(tmp_path, monkeyp
         },
     )
 
+    caplog.set_level("INFO", logger="api.services.screener_service")
     result = svc.run_screener(
         ScreenerRequest(
-            tickers=["AAA", "BBB", "MISS"],
+            tickers=["AAA", "BBB", "MISS", "EMPTY"],
             top=2,
             asof_date="2024-01-03",
         )
     )
 
-    assert result.total_screened == 3
-    assert result.total_with_market_data == 2
+    assert result.total_screened == 4
+    assert result.total_with_market_data == 3  # existing count includes the all-NaN column
     assert result.total_ranked_candidates == 2
     assert result.total_returned_candidates == 2
     by_ticker = {candidate.ticker: candidate for candidate in result.candidates}
@@ -827,6 +831,33 @@ def test_run_screener_response_counts_distinct_pipeline_stages(tmp_path, monkeyp
     assert by_ticker["BBB"].technical_rank == 2
     assert by_ticker["BBB"].confidence_rank == 1
     assert sorted(candidate.priority_rank for candidate in result.candidates) == [1, 2]
+
+    messages = [record.getMessage() for record in caplog.records]
+    for phase in ("universe", "market_data", "signals", "candidates", "enrich_rank"):
+        assert any(m.startswith(f"Screener phase {phase} took ") for m in messages), phase
+    summary = [m for m in messages if m.startswith("Screener summary:")]
+    assert len(summary) == 1
+    assert "outcome=ok tickers_requested=4 received=2 missing=2 " in summary[0]
+    assert "provider=mock source_status=ok" in summary[0]
+    assert "phases=universe=" in summary[0]
+
+
+def test_run_screener_logs_failed_summary_when_market_data_is_empty(tmp_path, caplog):
+    import logging
+
+    from api.models.screener import ScreenerRequest
+    from api.services.screener_service import NotFoundError
+
+    caplog.set_level(logging.INFO, logger="api.services.screener_service")
+    svc, _eval_cache, mock_provider = _make_screener_service(tmp_path)
+    mock_provider.fetch_ohlcv.return_value = pd.DataFrame()
+
+    with pytest.raises(NotFoundError):
+        svc.run_screener(ScreenerRequest(tickers=["AAA", "BBB"], asof_date="2024-01-03"))
+
+    summary = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Screener summary:")]
+    assert len(summary) == 1
+    assert "outcome=failed tickers_requested=2 received=0 missing=2 " in summary[0]
 
 
 def test_run_daily_report_passes_eurusd_rate_for_usd_quotes(tmp_path, monkeypatch):
