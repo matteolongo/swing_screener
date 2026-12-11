@@ -14,6 +14,7 @@ import { useWeeklyReviews } from '@/features/weeklyReview/hooks';
 import { getCurrentWeekId } from '@/components/domain/weeklyReview/WeeklyReviewForm';
 import { useTodayRefresh } from '@/features/screener/useTodayRefresh';
 import { useScanActivity } from '@/features/screener/scanActivity';
+import { usePageShortcuts } from '@/hooks/usePageShortcuts';
 import Button from '@/components/common/Button';
 import PositionProtectionNotice from '@/components/domain/orders/PositionProtectionNotice';
 import WorkspaceIntro from '@/components/layout/WorkspaceIntro';
@@ -99,6 +100,7 @@ export default function Today() {
   const originControlRef = useRef<HTMLElement | null>(null);
   const originTickerRef = useRef<string | null>(null);
   const previousSelectionRef = useRef(selectedTicker);
+  usePageShortcuts({ onEscape: selectedTicker ? clearSelectedTicker : undefined });
 
   const handleTickerSelect = useCallback((ticker: string, focusInspector = true) => {
     const normalized = ticker.trim().toUpperCase();
@@ -200,6 +202,7 @@ export default function Today() {
               <div className="min-w-0">
                 <h2 id="candidate-review-title" className="text-base font-semibold">{t('cockpit.review.candidatesTitle')}</h2>
                 <p className="mt-1 text-sm text-muted">{t('cockpit.review.candidatesDescription')}</p>
+                <p className="mt-1 hidden text-xs text-muted lg:block">{t('todayPage.keyboard.hint')}</p>
               </div>
             </div>
             <div className="p-3">

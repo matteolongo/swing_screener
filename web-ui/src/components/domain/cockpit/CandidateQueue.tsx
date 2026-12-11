@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { usePageShortcuts } from '@/hooks/usePageShortcuts';
 import { ChevronRight, Search } from 'lucide-react';
 import Button from '@/components/common/Button';
 import { formatWorkflowNextStep, getWorkflowPresentation } from '@/components/domain/recommendation/workflowPresentation';
@@ -34,7 +35,7 @@ const TONE_TEXT_CLASS: Record<WorkflowTone, string> = {
 };
 
 interface CandidateQueueProps {
-  onSelectTicker: (ticker: string) => void;
+  onSelectTicker: (ticker: string, focusInspector?: boolean) => void;
   isRefreshing?: boolean;
 }
 
@@ -50,6 +51,7 @@ export default function CandidateQueue({ onSelectTicker, isRefreshing = false }:
   const setWorkspaceSelection = useWorkspaceStore((s) => s.setWorkspaceSelection);
   const setAnalysisTab = useWorkspaceStore((s) => s.setAnalysisTab);
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const [showNoSetup, setShowNoSetup] = useState(false);
   const descriptionId = useId();
   const hasSavedActionFilter = displayFilters != null && displayFilters.actionFilter !== 'all';
@@ -89,7 +91,7 @@ export default function CandidateQueue({ onSelectTicker, isRefreshing = false }:
   );
 
   const rowIdFor = (ticker: string) => `${source}:${runId ?? result?.asofDate ?? 'run'}:${ticker}`;
-  const handleSelect = (candidate: ScreenerCandidate, reviewOrder = false) => {
+  const handleSelect = (candidate: ScreenerCandidate, reviewOrder = false, focusInspector = true) => {
     const normalized = candidate.ticker.trim().toUpperCase();
     setWorkspaceSelection({
       ticker: normalized,
@@ -99,7 +101,25 @@ export default function CandidateQueue({ onSelectTicker, isRefreshing = false }:
       rowId: rowIdFor(normalized),
     });
     setAnalysisTab(reviewOrder ? 'order' : 'overview');
-    onSelectTicker(normalized);
+    onSelectTicker(normalized, focusInspector);
+  };
+
+  usePageShortcuts({ onSearch: () => searchRef.current?.focus() });
+  // Like the action list: j/k (or arrows) from a focused row move focus and selection
+  // to the neighbouring row, keeping focus in the queue.
+  const handleRowKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const forward = event.key === 'j' || event.key === 'ArrowDown';
+    if (!forward && event.key !== 'k' && event.key !== 'ArrowUp') return;
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-queue-ticker]');
+    if (!button) return;
+    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-queue-ticker]'));
+    const next = rows[rows.indexOf(button) + (forward ? 1 : -1)];
+    event.preventDefault();
+    const candidate = next && filtered.find((c) => c.ticker.trim().toUpperCase() === next.dataset.queueTicker);
+    if (!next || !candidate) return;
+    next.focus();
+    handleSelect(candidate, false, false);
   };
 
   if ((!todayRunInitialized || isRefreshing) && !result) {
@@ -111,11 +131,12 @@ export default function CandidateQueue({ onSelectTicker, isRefreshing = false }:
   }
 
   return (
-    <div data-testid="candidate-queue" className="flex flex-col gap-3">
+    <div data-testid="candidate-queue" className="flex flex-col gap-3" onKeyDown={handleRowKeyDown}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 basis-40">
           <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-muted" aria-hidden="true" />
           <input
+            ref={searchRef}
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -185,6 +206,7 @@ export default function CandidateQueue({ onSelectTicker, isRefreshing = false }:
                   <button
                     type="button"
                     onClick={() => handleSelect(candidate)}
+                    data-queue-ticker={ticker}
                     aria-label={`${t('cockpit.queue.details')} ${ticker}`}
                     aria-describedby={nextStepId}
                     aria-current={selected || undefined}

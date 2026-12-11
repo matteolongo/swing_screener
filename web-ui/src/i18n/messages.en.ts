@@ -3359,7 +3359,7 @@ export const messagesEn = {
       noSourceRun: 'No screener run is selected for Today. Run the screener and keep “Use this run for Today” selected.',
     },
     keyboard: {
-      hint: 'j/k navigate · Enter select',
+      hint: 'Keyboard: j/k move · / search · Esc closes details',
     },
     pendingBadge: {
       singular: '{{count}} pending order',
