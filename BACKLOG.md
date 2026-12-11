@@ -6,8 +6,14 @@ Order = priority (top first). The Chief of Staff keeps at least 3 tasks in `todo
 |----|-------|------|--------|----------|
 | T-001 | Serialize yfinance downloads and dedup concurrent screener runs | bug | pr-open #502 (risk high, NEEDS HUMAN MERGE) | live repro 2026-12-10: reload during a scan → `dictionary changed size during iteration`, missing tickers 4/100 → 99/100 |
 | T-002 | Per-provider circuit breaker with timeout/backoff, surfaced as unavailable/stale | data | pr-open #503 (risk high, NEEDS HUMAN MERGE) | `yfinance_provider.py:320-426` swallows errors and retries ticker-by-ticker (up to 500 calls) |
-| T-003 | Structured logging: uvicorn access format, per-phase scan timings, request-id in job threads | perf | todo (risk low) | `api/main.py:55-58`, `run_jobs.py:128`; a 3-min scan logs one line |
-| T-004 | Desktop UX: scan progress, 404 page, currency consistency, DESIGN.md shortcuts | ux | todo (risk low) | live walkthrough 2026-12-10 (see T-004 below) |
+| T-003 | Structured logging: uvicorn access format, per-phase scan timings, request-id in job threads | perf | pr-open (stacked on #503; risk low, no auto-merge) | `api/main.py:55-58`, `run_jobs.py:128`; a 3-min scan logs one line |
+| T-004a | Honest scan state: progress, cancel, Run disabled while running | ux | todo (risk low) | T-004 criteria 1 |
+| T-004b | 404 page + one account currency on Trading book, Risk bar, Strategy | ux | todo (risk low) | T-004 criteria 2-3 |
+| T-004c | Compact banner, uniform widths, shell while lazy routes load | ux | todo (risk low) | T-004 criterion 4 |
+| T-004d | Keyboard: j/k rows, `/` search, Esc closes detail | ux | todo (risk low) | T-004 criterion 5 |
+| T-004e | Data Sources role labels + one request per endpoint per screen | ux | todo (risk low) | T-004 labels; T-003 criterion 4 |
+| T-005 | Root cause of Windows `[WinError 5] Access is denied` on atomic replace (5 tests) | bug | todo | 5 tests fail on clean main on Windows |
+| T-006 | `npm test` hangs in watch mode | test | todo (only if trivial) | `web-ui/package.json` test script runs `vitest` |
 
 ## Task template
 
@@ -74,7 +80,7 @@ Order = priority (top first). The Chief of Staff keeps at least 3 tasks in `todo
   2. A scan logs one line per phase with duration and a final summary: requested/received/missing tickers and
      total duration (test with caplog).
   3. Log lines emitted inside an async job carry the launching request's id (test).
-  4. Each screen issues at most one request per endpoint on load (vitest/msw count).
+  4. Each screen issues at most one request per endpoint on load (vitest/msw count). Moved to T-004e.
 
 ### T-004 — Desktop UX fixes (follow DESIGN.md)
 - type: ux
@@ -90,7 +96,7 @@ Order = priority (top first). The Chief of Staff keeps at least 3 tasks in `todo
   - DESIGN.md shortcuts j/k, `/`, Esc missing (only in `ActionMenu.tsx`, `ModalShell.tsx`); lazy routes show a
     blank "Loading page..." instead of the shell.
   - Strategy menu contains names like "1000" and "streategy-1000" (user data: report only, do not touch).
-- acceptance criteria (split into sub-tasks when implemented, one screen per task):
+- acceptance criteria (split into T-004a..e, one stacked PR each):
   1. "Run Screener" is disabled while a run is active (vitest).
   2. An unknown URL renders a 404 page with a link to Today (vitest).
   3. All money amounts use the configured account currency (vitest on the three screens).
