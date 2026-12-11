@@ -16,6 +16,15 @@ const base: DataSource = {
 };
 
 describe('SourceCard', () => {
+  it('labels the selected market-data provider "In use" and the others as alternatives', () => {
+    const { rerender } = render(<SourceCard source={{ ...base, role: 'primary', inUse: true }} onTest={() => {}} testing={false} />);
+    expect(screen.getByText(t('datasources.roleInUse'))).toBeInTheDocument();
+
+    rerender(<SourceCard source={{ ...base, role: 'primary', inUse: false }} onTest={() => {}} testing={false} />);
+    expect(screen.getByText(t('datasources.roleAlternative'))).toBeInTheDocument();
+    expect(screen.queryByText('primary')).not.toBeInTheDocument();
+  });
+
   it('shows why a probe is down and when it ran', () => {
     render(
       <SourceCard

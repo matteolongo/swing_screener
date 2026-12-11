@@ -38,12 +38,14 @@ export default function MainLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { status: onboardingStatus } = useOnboardingStore();
-  const ordersQuery = useOrders('all');
-  const positionsQuery = usePositions('all');
   const isOnboardingRoute = useMemo(
     () => location.pathname === '/onboarding' || location.pathname.startsWith('/onboarding/'),
     [location.pathname]
   );
+  // Only a new user needs the "any orders or positions?" check; skip both requests otherwise.
+  const needsOnboardingCheck = onboardingStatus === 'new' && !isOnboardingRoute;
+  const ordersQuery = useOrders('all', { enabled: needsOnboardingCheck });
+  const positionsQuery = usePositions('all', { enabled: needsOnboardingCheck });
 
   useEffect(() => {
     if (onboardingStatus !== 'new' || isOnboardingRoute) {

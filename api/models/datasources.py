@@ -36,6 +36,8 @@ class SourceDescriptorOut(BaseModel):
     note: Optional[str] = None
     last_probe: Optional[ProbeResultOut] = None
     circuit: Optional[CircuitStateOut] = None
+    # market_data only: whether this is the provider the screener uses (SWING_SCREENER_PROVIDER).
+    in_use: Optional[bool] = None
 
 
 class DataSourcesInventoryOut(BaseModel):

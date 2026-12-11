@@ -33,6 +33,7 @@ export interface DataSourceAPI {
   note: string | null;
   last_probe: ProbeResultAPI | null;
   circuit?: CircuitStateAPI | null;
+  in_use?: boolean | null;
 }
 
 export interface DataSourcesInventoryAPI {
@@ -82,6 +83,8 @@ export interface DataSource {
     lastSuccessAt?: string;
     lastError?: string;
   };
+  /** market_data only: true for the provider the screener uses, false for alternatives. */
+  inUse?: boolean;
 }
 
 export interface FallbackEvent {
@@ -126,6 +129,7 @@ export function transformDataSource(api: DataSourceAPI): DataSource {
         lastError: api.circuit.last_error ?? undefined,
       }
       : undefined,
+    inUse: api.in_use ?? undefined,
   };
 }
 

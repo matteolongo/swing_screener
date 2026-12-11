@@ -9,13 +9,16 @@ from api.models.datasources import (
     FallbackEventsOut, FallbackEventOut,
 )
 from api.services.datasources_service import DatasourcesService
+from swing_screener.config import BrokerConfig
 from swing_screener.data.circuit_breaker import find_breaker
 
 router = APIRouter(tags=["datasources"])
 
 
-def _descriptor_out(descriptor, last_probe) -> SourceDescriptorOut:
+def _descriptor_out(descriptor, last_probe, active_market_provider: str | None = None) -> SourceDescriptorOut:
     payload = descriptor.to_dict()
+    if descriptor.domain == "market_data" and active_market_provider:
+        payload["in_use"] = descriptor.id == active_market_provider
     payload["last_probe"] = ProbeResultOut(**last_probe.to_dict()) if last_probe else None
     breaker = find_breaker(descriptor.id)
     payload["circuit"] = CircuitStateOut(**breaker.snapshot()) if breaker else None
@@ -24,7 +27,11 @@ def _descriptor_out(descriptor, last_probe) -> SourceDescriptorOut:
 
 @router.get("", response_model=DataSourcesInventoryOut)
 def get_inventory(service: DatasourcesService = Depends(get_datasources_service)) -> DataSourcesInventoryOut:
-    sources = [_descriptor_out(d, p) for d, p in service.inventory_with_probes()]
+    try:
+        active = BrokerConfig.from_env().provider
+    except ValueError:  # invalid SWING_SCREENER_PROVIDER: show roles without an "in use" claim
+        active = None
+    sources = [_descriptor_out(d, p, active) for d, p in service.inventory_with_probes()]
     return DataSourcesInventoryOut(sources=sources)
 
 

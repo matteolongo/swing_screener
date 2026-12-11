@@ -748,6 +748,8 @@ export const messagesEn = {
     circuitHalfOpen: 'Paused after repeated failures · next request tests recovery',
     lastSuccess: 'Last successful request {{time}}',
     lastSuccessNever: 'No successful request since the server started',
+    roleInUse: 'In use',
+    roleAlternative: 'Alternative · not selected',
     fallbacks: {
       title: 'Recent fallbacks',
       empty: 'No fallbacks recorded since the server started.',

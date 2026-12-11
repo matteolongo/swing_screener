@@ -36,4 +36,30 @@ describe('MainLayout', () => {
     expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeInTheDocument();
     expect(screen.queryByText('Loading page...')).not.toBeInTheDocument();
   });
+
+  it('skips the onboarding orders/positions requests once onboarding is dismissed', async () => {
+    useOnboardingStore.setState({ status: 'dismissed' });
+    const seen: string[] = [];
+    server.use(
+      http.get(`${API_BASE_URL}/api/auth/session`, () =>
+        HttpResponse.json({ authenticated: true, role: 'viewer', csrf_token: 'csrf', user: { subject: 'u', name: 'U', email: 'u@example.com' } }),
+      ),
+      http.get(`${API_BASE_URL}/api/portfolio/orders/local`, ({ request }) => { seen.push(request.url); return HttpResponse.json({ orders: [], asof: '2026-05-16' }); }),
+      http.get(`${API_BASE_URL}/api/portfolio/positions`, ({ request }) => { seen.push(request.url); return HttpResponse.json({ positions: [], asof: '2026-05-16' }); }),
+    );
+    renderWithProviders(
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<MainLayout />}>
+            <Route path="slow" element={<NeverLoads />} />
+          </Route>
+        </Routes>
+      </AuthProvider>,
+      { route: '/slow', router: 'memory' },
+    );
+
+    await screen.findByRole('navigation', { name: 'Primary navigation' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(seen).toEqual([]);
+  });
 });
