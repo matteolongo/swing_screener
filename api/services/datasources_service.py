@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from dataclasses import replace
 from datetime import datetime, timezone
 
@@ -111,7 +112,7 @@ class DatasourcesService:
         ids = [d.id for d in self.inventory() if d.probeable]
         results: list[ProbeResult] = []
         with ThreadPoolExecutor(max_workers=8) as pool:
-            futures = {pool.submit(self.probe_one, sid): sid for sid in ids}
+            futures = {pool.submit(copy_context().run, self.probe_one, sid): sid for sid in ids}
             for future in as_completed(futures):
                 sid = futures[future]
                 try:

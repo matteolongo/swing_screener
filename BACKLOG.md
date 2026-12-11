@@ -4,18 +4,19 @@ Order = priority (top first). The Chief of Staff keeps at least 3 tasks in `todo
 
 | id | title | type | status | evidence |
 |----|-------|------|--------|----------|
-| T-001 | Serialize yfinance downloads and dedup concurrent screener runs | bug | pr-open #502 (risk high, NEEDS HUMAN MERGE) | live repro 2026-12-10: reload during a scan → `dictionary changed size during iteration`, missing tickers 4/100 → 99/100 |
-| T-002 | Per-provider circuit breaker with timeout/backoff, surfaced as unavailable/stale | data | pr-open #503 (risk high, NEEDS HUMAN MERGE) | `yfinance_provider.py:320-426` swallows errors and retries ticker-by-ticker (up to 500 calls) |
-| T-003 | Structured logging: uvicorn access format, per-phase scan timings, request-id in job threads | perf | pr-open #504 (stacked on #503; risk low, no auto-merge) | `api/main.py:55-58`, `run_jobs.py:128`; a 3-min scan logs one line |
-| T-004a | Honest scan state: progress, cancel, Run disabled while running | ux | pr-open #505 (stacked on #504; risk low, no auto-merge) | T-004 criteria 1 |
-| T-004b | 404 page + one account currency on Trading book, Risk bar, Strategy | ux | pr-open #506 (stacked on #505; risk low, no auto-merge) | T-004 criteria 2-3 |
-| T-004c | Compact banner, uniform widths, shell while lazy routes load | ux | pr-open #507 (stacked on #506; risk low, no auto-merge) | T-004 criterion 4 |
-| T-004d | Keyboard: j/k rows, `/` search, Esc closes detail | ux | pr-open #508 (stacked on #507; risk low, no auto-merge) | T-004 criterion 5 |
-| T-004e | Data Sources role labels + one request per endpoint per screen | ux | pr-open #509 (stacked on #508; risk low, no auto-merge) | T-004 labels; T-003 criterion 4 |
-| T-005 | Root cause of Windows `[WinError 5] Access is denied` on atomic replace (5 tests) | bug | pr-open #510 (stacked on #509; risk low, no auto-merge) | 5 tests fail on clean main on Windows |
-| T-006 | `npm test` hangs in watch mode | test | pr-open #511 (stacked on #510; risk low, no auto-merge) | `web-ui/package.json` test script runs `vitest` |
-| T-007 | `total_with_market_data` counts all-NaN columns as tickers with data | data | pr-open #512 (stacked on #511) — risk high, NEEDS HUMAN MERGE | T-003 live run: bogus ticker counted (4 vs 3 real) |
-| T-008 | `CachedYamlFile` misses a rewrite within the same mtime tick on Windows | bug | pr-open (stacked on #512; risk low, no auto-merge) | `tests/settings/test_io.py::test_cached_yaml_file_reloads_when_file_changes` fails 3/3 in isolation on Windows 10, intermittently in the full suite; `settings/io.py` invalidates on `st_mtime_ns` only |
+| T-001 | Serialize yfinance downloads and dedup concurrent screener runs | bug | done (#502, merged 2026-12-11) | live repro 2026-12-10: reload during a scan → `dictionary changed size during iteration`, missing tickers 4/100 → 99/100 |
+| T-002 | Per-provider circuit breaker with timeout/backoff, surfaced as unavailable/stale | data | done (#503, merged 2026-12-11) | `yfinance_provider.py:320-426` swallows errors and retries ticker-by-ticker (up to 500 calls) |
+| T-003 | Structured logging: uvicorn access format, per-phase scan timings, request-id in job threads | perf | done (#504, merged 2026-12-11) | `api/main.py:55-58`, `run_jobs.py:128`; a 3-min scan logs one line |
+| T-004a | Honest scan state: progress, cancel, Run disabled while running | ux | done (#505, merged 2026-12-11) | T-004 criteria 1 |
+| T-004b | 404 page + one account currency on Trading book, Risk bar, Strategy | ux | done (#506, merged 2026-12-11) | T-004 criteria 2-3 |
+| T-004c | Compact banner, uniform widths, shell while lazy routes load | ux | done (#507, merged 2026-12-11) | T-004 criterion 4 |
+| T-004d | Keyboard: j/k rows, `/` search, Esc closes detail | ux | done (#508, merged 2026-12-11) | T-004 criterion 5 |
+| T-004e | Data Sources role labels + one request per endpoint per screen | ux | done (#509, merged 2026-12-11) | T-004 labels; T-003 criterion 4 |
+| T-005 | Root cause of Windows `[WinError 5] Access is denied` on atomic replace (5 tests) | bug | done (#510, merged 2026-12-11) | 5 tests fail on clean main on Windows |
+| T-006 | `npm test` hangs in watch mode | test | done (#511, merged 2026-12-11) | `web-ui/package.json` test script runs `vitest` |
+| T-007 | `total_with_market_data` counts all-NaN columns as tickers with data | data | done (#512, merged 2026-12-11) | T-003 live run: bogus ticker counted (4 vs 3 real) |
+| T-008 | `CachedYamlFile` misses a rewrite within the same mtime tick on Windows | bug | done (#513, merged 2026-12-11) | `tests/settings/test_io.py::test_cached_yaml_file_reloads_when_file_changes` fails 3/3 in isolation on Windows 10, intermittently in the full suite; `settings/io.py` invalidates on `st_mtime_ns` only |
+| T-009 | Integration fixes after merging T-001..T-008: resume a scan job after reload, request-id in worker threads, quieter health logs, migration hint at startup | bug | pr-open (risk low, no auto-merge) | integrated run 2026-12-11 on merged main: reload after an unobserved completion relaunched a 500-ticker scan; `earnings_proximity` warning logged `req=-`; each `/health` logged two alembic INFO lines; fresh DB start logged only `exception=DatabaseSchemaError` |
 
 ## Task template
 

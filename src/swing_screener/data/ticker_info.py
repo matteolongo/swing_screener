@@ -5,6 +5,7 @@ import json
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
 from typing import Optional
 
@@ -108,7 +109,7 @@ def get_multiple_ticker_info(
     if misses:
         workers = max(1, min(max_workers, len(misses)))
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            fetched = list(pool.map(get_ticker_info, misses))
+            fetched = [f.result() for f in [pool.submit(copy_context().run, get_ticker_info, t) for t in misses]]
         cache_dirty = False
         for ticker, info in zip(misses, fetched):
             result[ticker] = info

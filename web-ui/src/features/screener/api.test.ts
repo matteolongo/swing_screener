@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { runScreener } from './api';
+import { runScreener, toScreenerRequestPayload } from './api';
 import { useScanActivity } from './scanActivity';
 
 const launchResponse = {
@@ -32,6 +32,75 @@ describe('runScreener async polling', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
+
+  const PENDING_KEY = 'swing-screener:pending-screener-run';
+  const request = { universe: 'broad_market_stocks', top: 5 };
+  const requestKey = JSON.stringify(toScreenerRequestPayload(request));
+  const isLaunch = (url: string) => String(url).endsWith('/run?mode=async');
+
+  it('follows the job launched before a reload instead of starting a new scan', async () => {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify({ jobId: 'job-1', requestKey, launchedAt: Date.now() }));
+    const fetchMock = vi.fn(async (url: string) => {
+      if (isLaunch(url)) return launchResponse;
+      return statusResponse('completed', emptyResult);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await runScreener(request);
+
+    expect(result.asofDate).toBe('2026-06-09');
+    expect(fetchMock.mock.calls.some(([url]) => isLaunch(url))).toBe(false);
+    expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
+  });
+
+  it('launches a new scan when the remembered job is gone', async () => {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify({ jobId: 'gone', requestKey, launchedAt: Date.now() }));
+    const fetchMock = vi.fn(async (url: string) => {
+      if (isLaunch(url)) return launchResponse;
+      if (String(url).includes('/run/gone')) {
+        return { ok: false, status: 404, json: async () => ({ detail: 'not found' }), text: async () => '{"detail":"not found"}' };
+      }
+      return statusResponse('completed', emptyResult);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await runScreener(request);
+
+    expect(result.asofDate).toBe('2026-06-09');
+    expect(fetchMock.mock.calls.filter(([url]) => isLaunch(url))).toHaveLength(1);
+  });
+
+  it('ignores a remembered job for a different request or older than the polling budget', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (isLaunch(url)) return launchResponse;
+      return statusResponse('completed', emptyResult);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify({ jobId: 'other', requestKey: '{"universe":"x"}', launchedAt: Date.now() }));
+    await runScreener(request);
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify({ jobId: 'old', requestKey, launchedAt: Date.now() - 31 * 60 * 1000 }));
+    await runScreener(request);
+
+    expect(fetchMock.mock.calls.filter(([url]) => isLaunch(url))).toHaveLength(2);
+    expect(fetchMock.mock.calls.some(([url]) => /\/run\/(other|old)/.test(String(url)))).toBe(false);
+  });
+
+  it('remembers the launched job until its outcome is observed', async () => {
+    let seenDuringPoll: string | null = null;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (isLaunch(url)) return launchResponse;
+      seenDuringPoll = window.localStorage.getItem(PENDING_KEY);
+      return statusResponse('completed', emptyResult);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await runScreener(request);
+
+    expect(JSON.parse(seenDuringPoll ?? '{}')).toMatchObject({ jobId: 'job-1', requestKey });
+    expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
   });
 
   it('keeps polling past two minutes for long backend runs', async () => {

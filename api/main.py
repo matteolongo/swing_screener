@@ -48,7 +48,7 @@ from api.request_context import (
 from api.security.middleware import RateLimitMiddleware, SecurityBoundaryMiddleware
 from api.security.openapi import install_security_openapi
 from api.security.settings import get_auth_settings
-from api.db.readiness import check_database_readiness
+from api.db.readiness import DatabaseSchemaError, check_database_readiness
 from api.dependencies import get_database_runtime
 
 LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] [req=%(request_id)s] %(message)s"
@@ -69,6 +69,9 @@ logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 # httpx logs full request URLs at INFO, including provider API tokens passed as
 # query params by upstream APIs. Keep those out of application logs.
 logging.getLogger("httpx").setLevel(logging.WARNING)
+# The readiness check (startup and every /health) builds an alembic migration
+# context, which logs two INFO lines each time. Keep real alembic warnings.
+logging.getLogger("alembic.runtime.migration").setLevel(logging.WARNING)
 
 ensure_runtime_env_loaded()
 AUTH_SETTINGS = get_auth_settings()
@@ -136,6 +139,12 @@ async def lifespan(app: FastAPI):
     try:
         database_runtime = get_database_runtime()
         database_readiness = check_database_readiness(database_runtime)
+    except DatabaseSchemaError as exc:
+        logger.error(
+            "Portfolio database startup failed: %s Run `alembic upgrade head` and restart.",
+            exc,
+        )
+        raise RuntimeError("Portfolio database startup failed.") from None
     except Exception as exc:
         logger.error(
             "Portfolio database startup failed: exception=%s", type(exc).__name__
