@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runScreener } from './api';
+import { useScanActivity } from './scanActivity';
 
 const launchResponse = {
   ok: true,
@@ -8,11 +9,11 @@ const launchResponse = {
   json: async () => ({ job_id: 'job-1', status: 'queued' }),
 };
 
-const statusResponse = (status: string, result: unknown = null, error: string | null = null) => ({
+const statusResponse = (status: string, result: unknown = null, error: string | null = null, phase: string | null = null) => ({
   ok: true,
   status: 200,
-  json: async () => ({ job_id: 'job-1', status, result, error }),
-  text: async () => JSON.stringify({ job_id: 'job-1', status, result, error }),
+  json: async () => ({ job_id: 'job-1', status, result, error, phase }),
+  text: async () => JSON.stringify({ job_id: 'job-1', status, result, error, phase }),
 });
 
 const emptyResult = {
@@ -37,7 +38,7 @@ describe('runScreener async polling', () => {
     const start = Date.now();
     const fourMinutes = 4 * 60 * 1000;
     const fetchMock = vi.fn(async (url: string) => {
-      if (String(url).endsWith('/run')) return launchResponse;
+      if (String(url).endsWith('/run?mode=async')) return launchResponse;
       return Date.now() - start >= fourMinutes
         ? statusResponse('completed', emptyResult)
         : statusResponse('running');
@@ -54,7 +55,7 @@ describe('runScreener async polling', () => {
 
   it('rejects once the overall polling budget is exhausted', async () => {
     const fetchMock = vi.fn(async (url: string) => {
-      if (String(url).endsWith('/run')) return launchResponse;
+      if (String(url).endsWith('/run?mode=async')) return launchResponse;
       return statusResponse('running');
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -67,7 +68,7 @@ describe('runScreener async polling', () => {
 
   it('surfaces backend job errors', async () => {
     const fetchMock = vi.fn(async (url: string) => {
-      if (String(url).endsWith('/run')) return launchResponse;
+      if (String(url).endsWith('/run?mode=async')) return launchResponse;
       return statusResponse('error', null, 'boom');
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -76,6 +77,45 @@ describe('runScreener async polling', () => {
     const expectation = expect(resultPromise).rejects.toThrow('boom');
     await vi.advanceTimersByTimeAsync(1000);
     await expectation;
+  });
+
+  it('publishes the server phase while running and clears it at the end', async () => {
+    let polls = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).endsWith('/run?mode=async')) return launchResponse;
+      polls += 1;
+      return polls < 2
+        ? statusResponse('running', null, null, 'market_data')
+        : statusResponse('completed', emptyResult);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const resultPromise = runScreener({ universe: 'broad_market_stocks', top: 5 });
+    expect(useScanActivity.getState().activeRuns).toBe(1);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(useScanActivity.getState().phase).toBe('market_data');
+    await vi.advanceTimersByTimeAsync(2000);
+    await resultPromise;
+
+    expect(useScanActivity.getState()).toMatchObject({ activeRuns: 0, phase: null, cancel: null });
+  });
+
+  it('cancel aborts polling and asks the server to stop the job', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).endsWith('/run?mode=async')) return launchResponse;
+      return statusResponse('running');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const resultPromise = runScreener({ universe: 'broad_market_stocks', top: 5 });
+    const expectation = expect(resultPromise).rejects.toThrow(/cancelled/i);
+    await vi.advanceTimersByTimeAsync(10);
+    useScanActivity.getState().cancel?.();
+    await vi.advanceTimersByTimeAsync(2000);
+    await expectation;
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/screener/run/job-1/cancel'))).toBe(true);
+    expect(useScanActivity.getState().activeRuns).toBe(0);
   });
 
   it('times out a synchronous request that never returns', async () => {

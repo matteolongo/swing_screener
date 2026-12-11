@@ -1855,7 +1855,9 @@ export const messagesEn = {
     },
     running: {
       waiting: 'Screener running…',
-      description: 'Waiting for the scan result. These are the operations in the scan; progress is not available yet.',
+      description: 'Waiting for the server to report the first step.',
+      stepOf: 'Step {{current}} of {{total}}, as reported by the server.',
+      cancel: 'Cancel scan',
       steps: {
         preparingUniverse: 'Preparing universe',
         downloadingPrices: 'Downloading prices',

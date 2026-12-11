@@ -44,7 +44,7 @@ from api.services.order_approval_token import (
 from api.services.portfolio_service import PortfolioService
 from api.services.same_symbol_reentry import SameSymbolReentryEvaluator
 from api.services.screener_fx import resolve_fx_conversion
-from api.services.run_jobs import get_screener_run_manager
+from api.services.run_jobs import JobCancelled, get_screener_run_manager, report_job_phase
 from api.utils.converters import to_iso as _to_iso
 from swing_screener.data import sector_rotation
 from swing_screener.data.currency import detect_currency
@@ -214,6 +214,7 @@ def _fetch_ohlcv_chunked(
     """Fetch OHLCV in chunks using provider."""
     frames: list[pd.DataFrame] = []
     for i in range(0, len(tickers), chunk_size):
+        report_job_phase()
         chunk = tickers[i : i + chunk_size]
         df = provider.fetch_ohlcv(
             chunk,
@@ -239,6 +240,7 @@ def _fetch_ohlcv_chunked(
 
 @contextmanager
 def _timed_phase(timings: dict[str, float], name: str):
+    report_job_phase(name)
     started = time.perf_counter()
     try:
         yield
@@ -1796,6 +1798,9 @@ class ScreenerService:
             outcome = "ok"
             return response
 
+        except JobCancelled:
+            outcome = "cancelled"
+            raise
         except DomainError:
             raise
         except ValueError as exc:
@@ -1871,4 +1876,11 @@ class ScreenerService:
             error=job.error,
             created_at=job.created_at,
             updated_at=job.updated_at,
+            phase=job.phase,
         )
+
+    def cancel_run(self, job_id: str) -> ScreenerRunStatusResponse:
+        """Request cancellation of an active run and return its current status."""
+        if get_screener_run_manager().cancel_job(job_id):
+            logger.info("Screener run %s cancellation requested", job_id)
+        return self.get_run_status(job_id)

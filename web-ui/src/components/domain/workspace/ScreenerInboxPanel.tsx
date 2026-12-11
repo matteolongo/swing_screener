@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Check, Loader2 } from 'lucide-react';
 import Badge from '@/components/common/Badge';
+import Button from '@/components/common/Button';
 import Card from '@/components/common/Card';
 import ScreenerForm from '@/components/domain/screener/ScreenerForm';
 import ScreenerCandidatesTable from '@/components/domain/screener/ScreenerCandidatesTable';
 import { useConfigDefaultsQuery } from '@/features/config/hooks';
 import { useActiveStrategyQuery } from '@/features/strategy/hooks';
 import { useRunScreenerMutation } from '@/features/screener/hooks';
+import { SCAN_PHASES, useScanActivity } from '@/features/screener/scanActivity';
 import { filterCandidates, filterOutAddOns, prioritizeCandidates, type DecisionActionFilter } from '@/features/screener/prioritization';
 import type { TaxonomyFilterValues } from '@/features/pool/types';
 import OpenPositionIntelligencePanel from '@/components/domain/positions/OpenPositionIntelligencePanel';
@@ -74,15 +76,39 @@ const RUNNING_STEPS = [
 ] as const;
 
 export function ScreenerRunningPanel() {
+  const phase = useScanActivity((state) => state.phase);
+  const cancel = useScanActivity((state) => state.cancel);
+  // Only the step the server reports is marked; nothing advances on a timer.
+  const current = phase ? SCAN_PHASES.indexOf(phase as (typeof SCAN_PHASES)[number]) : -1;
   return (
     <div role="status" className="rounded-lg border border-primary/40 bg-primary/10 p-4 space-y-2">
-      <div className="flex items-center gap-2 text-sm font-medium text-primary">
-        <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin flex-shrink-0" />
-        {t('screener.running.waiting')}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-medium text-primary">
+          <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin flex-shrink-0" />
+          {t('screener.running.waiting')}
+        </div>
+        {cancel ? (
+          <Button variant="secondary" size="sm" onClick={cancel}>
+            {t('screener.running.cancel')}
+          </Button>
+        ) : null}
       </div>
-      <p className="text-xs text-muted">{t('screener.running.description')}</p>
+      <p className="text-xs text-muted">
+        {current >= 0
+          ? t('screener.running.stepOf', { current: current + 1, total: RUNNING_STEPS.length })
+          : t('screener.running.description')}
+      </p>
       <ul className="space-y-1 text-sm text-muted">
-        {RUNNING_STEPS.map((stepKey) => <li key={stepKey}>{t(stepKey)}</li>)}
+        {RUNNING_STEPS.map((stepKey, index) => (
+          <li
+            key={stepKey}
+            aria-current={index === current ? 'step' : undefined}
+            className={index === current ? 'font-medium text-primary' : undefined}
+          >
+            {index < current ? <Check aria-hidden="true" className="inline w-3 h-3 mr-1" /> : null}
+            {t(stepKey)}
+          </li>
+        ))}
       </ul>
     </div>
   );
@@ -166,6 +192,7 @@ export default function ScreenerInboxPanel({ compact = false }: ScreenerInboxPan
   const [forceRefresh, setForceRefresh] = useState(false);
   const [useForToday, setUseForToday] = useLocalStorage('screener.useForToday', true);
 
+  const scanActive = useScanActivity((state) => state.activeRuns > 0);
   const screenerMutation = useRunScreenerMutation((data, request) => {
     recordScreenerRun(
       data,
@@ -374,7 +401,7 @@ export default function ScreenerInboxPanel({ compact = false }: ScreenerInboxPan
         setRequireWeeklyUptrend={setRequireWeeklyUptrend}
         actionFilter={actionFilter}
         setActionFilter={setActionFilter}
-        isLoading={screenerMutation.isPending}
+        isLoading={screenerMutation.isPending || scanActive}
         onRun={handleRunScreener}
         isCollapsed={isFormCollapsed}
         onToggleCollapsed={() => setIsFormCollapsed(!isFormCollapsed)}
@@ -384,7 +411,7 @@ export default function ScreenerInboxPanel({ compact = false }: ScreenerInboxPan
         setUseForToday={setUseForToday}
       />
 
-      {screenerMutation.isPending && <ScreenerRunningPanel />}
+      {(screenerMutation.isPending || scanActive) && <ScreenerRunningPanel />}
 
       {screenerMutation.isError ? (
         <div className="p-3 bg-danger/10 border border-danger/40 rounded-lg">

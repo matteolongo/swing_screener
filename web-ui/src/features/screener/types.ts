@@ -570,16 +570,17 @@ export interface ScreenerResponseAPI {
 
 export interface ScreenerRunLaunchResponseAPI {
   job_id: string;
-  status: 'queued' | 'running' | 'completed' | 'error';
+  status: 'queued' | 'running' | 'completed' | 'error' | 'cancelled';
   created_at: string;
   updated_at: string;
 }
 
 export interface ScreenerRunStatusResponseAPI {
   job_id: string;
-  status: 'queued' | 'running' | 'completed' | 'error';
+  status: 'queued' | 'running' | 'completed' | 'error' | 'cancelled';
   result?: ScreenerResponseAPI;
   error?: string;
+  phase?: string | null;
   created_at: string;
   updated_at: string;
 }

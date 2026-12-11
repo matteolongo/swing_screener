@@ -13,6 +13,7 @@ import { t } from '@/i18n/t';
 import { useWeeklyReviews } from '@/features/weeklyReview/hooks';
 import { getCurrentWeekId } from '@/components/domain/weeklyReview/WeeklyReviewForm';
 import { useTodayRefresh } from '@/features/screener/useTodayRefresh';
+import { useScanActivity } from '@/features/screener/scanActivity';
 import Button from '@/components/common/Button';
 import PositionProtectionNotice from '@/components/domain/orders/PositionProtectionNotice';
 import WorkspaceIntro from '@/components/layout/WorkspaceIntro';
@@ -86,6 +87,8 @@ function PendingOrdersBadge() {
 
 export default function Today() {
   const todayRefresh = useTodayRefresh();
+  const scanActive = useScanActivity((state) => state.activeRuns > 0);
+  const cancelScan = useScanActivity((state) => state.cancel);
   const todayRun = useScreenerStore(state => state.todayRun);
   const lastResult = useScreenerStore(state => state.lastResult);
   const lastRunContext = useScreenerStore(state => state.lastRunContext);
@@ -142,10 +145,15 @@ export default function Today() {
   return (
     <div className="mx-auto min-w-0 max-w-[1440px] space-y-6 pb-8">
       <WorkspaceIntro label={t('cockpit.review.eyebrow')} title={t('cockpit.review.title')} description={t('cockpit.review.description')} action={
-        <Button onClick={todayRefresh.refresh} disabled={todayRefresh.isRefreshing} className="gap-2">
-          <RefreshCw className={cn('h-4 w-4', todayRefresh.isRefreshing && 'motion-safe:animate-spin')} aria-hidden="true" />
-          {todayRefresh.isRefreshing ? t('todayPage.refresh.running') : todayRefresh.error ? t('screener.quality.retry') : t('todayPage.refresh.action')}
-        </Button>
+        <div className="flex items-center gap-2">
+          {scanActive && cancelScan ? (
+            <Button variant="ghost" onClick={cancelScan}>{t('screener.running.cancel')}</Button>
+          ) : null}
+          <Button onClick={todayRefresh.refresh} disabled={todayRefresh.isRefreshing || scanActive} className="gap-2">
+            <RefreshCw className={cn('h-4 w-4', todayRefresh.isRefreshing && 'motion-safe:animate-spin')} aria-hidden="true" />
+            {todayRefresh.isRefreshing ? t('todayPage.refresh.running') : todayRefresh.error ? t('screener.quality.retry') : t('todayPage.refresh.action')}
+          </Button>
+        </div>
       } />
       <PositionProtectionNotice />
       <div className="space-y-3">
