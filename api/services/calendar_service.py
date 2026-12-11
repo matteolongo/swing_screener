@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from pathlib import Path
 from typing import Optional
 
@@ -118,7 +119,7 @@ class CalendarService:
         try:
             with ThreadPoolExecutor(max_workers=12) as pool:
                 futures = {
-                    pool.submit(self._fetch_earnings_for_finnhub, t, start, end): t
+                    pool.submit(copy_context().run, self._fetch_earnings_for_finnhub, t, start, end): t
                     for t in all_tickers
                 }
                 for future in as_completed(futures):
@@ -195,7 +196,7 @@ class CalendarService:
         events: list[CalendarEvent] = []
         failed_tickers: set[str] = set()
         with ThreadPoolExecutor(max_workers=12) as pool:
-            futures = {pool.submit(self._fetch_earnings_for, t): t for t in all_tickers}
+            futures = {pool.submit(copy_context().run, self._fetch_earnings_for, t): t for t in all_tickers}
             for future in as_completed(futures):
                 ticker = futures[future]
                 try:
@@ -313,7 +314,7 @@ class CalendarService:
         failed_tickers: set[str] = set()
         with ThreadPoolExecutor(max_workers=8) as pool:
             futures = {
-                pool.submit(self._fetch_dividends_for, t, start, end): t
+                pool.submit(copy_context().run, self._fetch_dividends_for, t, start, end): t
                 for t in position_tickers
             }
             for future in as_completed(futures):

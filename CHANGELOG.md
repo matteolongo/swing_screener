@@ -9,6 +9,8 @@ and releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Reopening Today resumes the scan job a previous page launched instead of starting a
+  new one (T-009).
 - Tag every API response with `X-Request-ID` and stamp log lines with it; the
   generic 500 body now includes `request_id`.
 - Log committed order and position mutations on the `swing_screener.audit`
@@ -16,6 +18,9 @@ and releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Worker threads (earnings, ticker info, calendar, data-source probes) keep the request
+  id in their logs; `/health` no longer logs alembic INFO lines; a database not at
+  head says to run `alembic upgrade head` (T-009).
 - Log background screener, backtest and pool-enrichment job failures with
   their traceback instead of only storing the message on the job.
 - Intelligence endpoints log unexpected failures and return a reference id

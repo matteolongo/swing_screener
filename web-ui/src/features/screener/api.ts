@@ -63,6 +63,21 @@ export async function runScreener(request: ScreenerRequest): Promise<ScreenerRes
   });
 
   try {
+    // A reload or closed tab drops the in-page poll but not the server job:
+    // follow the job this request already launched instead of rescanning.
+    const requestKey = JSON.stringify(apiRequest);
+    const resumedJobId = readPendingRun(requestKey);
+    if (resumedJobId) {
+      jobId = resumedJobId;
+      try {
+        return await pollScreenerRunResult(resumedJobId, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        clearPendingRun(resumedJobId);
+        jobId = null;
+      }
+    }
+
     // Ask for a background job so the UI can show the real phase and cancel.
     const res = await apiFetch(`${API_ENDPOINTS.screenerRun}?mode=async`, {
       method: 'POST',
@@ -74,6 +89,7 @@ export async function runScreener(request: ScreenerRequest): Promise<ScreenerRes
     if (res.status === 202) {
       const launchPayload: ScreenerRunLaunchResponseAPI = await res.json();
       jobId = launchPayload.job_id;
+      writePendingRun({ jobId, requestKey, launchedAt: Date.now() });
       return await pollScreenerRunResult(launchPayload.job_id, controller.signal);
     }
 
@@ -88,8 +104,51 @@ export async function runScreener(request: ScreenerRequest): Promise<ScreenerRes
     if (controller.signal.aborted) throw new Error('Screener run timed out. Please try again.');
     throw error;
   } finally {
+    // Reached only while the page is alive: the job's outcome was observed here.
+    if (jobId) clearPendingRun(jobId);
     clearTimeout(timeout);
     endScan();
+  }
+}
+
+const PENDING_RUN_KEY = 'swing-screener:pending-screener-run';
+
+interface PendingRun {
+  jobId: string;
+  requestKey: string;
+  launchedAt: number;
+}
+
+function readPendingRun(requestKey: string): string | null {
+  try {
+    const raw = window.localStorage.getItem(PENDING_RUN_KEY);
+    if (!raw) return null;
+    const pending = JSON.parse(raw) as Partial<PendingRun>;
+    if (typeof pending.jobId !== 'string' || pending.requestKey !== requestKey) return null;
+    const launchedAt = Number(pending.launchedAt);
+    if (!Number.isFinite(launchedAt) || Date.now() - launchedAt > POLL_BUDGET_MS) return null;
+    return pending.jobId;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingRun(pending: PendingRun): void {
+  try {
+    window.localStorage.setItem(PENDING_RUN_KEY, JSON.stringify(pending));
+  } catch {
+    // Storage unavailable: the run still works, it just cannot be resumed.
+  }
+}
+
+function clearPendingRun(jobId: string): void {
+  try {
+    const raw = window.localStorage.getItem(PENDING_RUN_KEY);
+    if (raw && (JSON.parse(raw) as Partial<PendingRun>).jobId === jobId) {
+      window.localStorage.removeItem(PENDING_RUN_KEY);
+    }
+  } catch {
+    // Ignore: a stale entry expires after the polling budget.
   }
 }
 

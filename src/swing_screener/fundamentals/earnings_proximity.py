@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from pathlib import Path
 
 import httpx
@@ -167,7 +168,7 @@ def fetch_next_earnings_days(
         return ticker, days if isinstance(days, int) else None
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = {pool.submit(_fetch_one, ticker): ticker for ticker in tickers}
+        futures = {pool.submit(copy_context().run, _fetch_one, ticker): ticker for ticker in tickers}
         for future in as_completed(futures):
             try:
                 ticker, days = future.result()
